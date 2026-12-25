@@ -38,8 +38,7 @@ function writeRouteHtml(templateHtml, routePath, headHtml, appHtml) {
   fs.writeFileSync(path.join(outDir, 'index.html'), html, 'utf8');
 }
 
-function buildSitemapXml(siteUrl, routes) {
-  const today = new Date().toISOString().split('T')[0];
+function buildSitemapXml(siteUrl, routes, siteLastUpdated, guideUpdatedBySlug) {
   const entries = routes
     .map((route) => {
       const loc = route === '/' ? `${siteUrl}/` : `${siteUrl}${route}`;
@@ -52,7 +51,9 @@ function buildSitemapXml(siteUrl, routes) {
               ? '0.8'
               : '0.5';
       const changefreq = route === '/' || route === '/guides' ? 'weekly' : 'monthly';
-      return `  <url>\n    <loc>${loc}</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>${changefreq}</changefreq>\n    <priority>${priority}</priority>\n  </url>`;
+      const slug = route.startsWith('/guides/') ? route.slice('/guides/'.length) : '';
+      const lastmod = (slug && guideUpdatedBySlug.get(slug)) || siteLastUpdated;
+      return `  <url>\n    <loc>${loc}</loc>\n    <lastmod>${lastmod}</lastmod>\n    <changefreq>${changefreq}</changefreq>\n    <priority>${priority}</priority>\n  </url>`;
     })
     .join('\n');
 
@@ -123,7 +124,10 @@ function buildLlmsTxt(siteUrl, siteConfig, guides) {
     `- [Watermark Maker](${siteUrl}/watermark-maker): Design transparent PNG channel stamps`,
     `- [How It Works & FAQ](${siteUrl}/how-it-works): Technical guide, shortcuts, and ${siteConfig.faqCount ?? 10} FAQs`,
     `- [Guides](${siteUrl}/guides): Practical short-form clipping workflows`,
-    `- [About](${siteUrl}/about): Architecture, verified features, and operator contact`,
+    `- [About](${siteUrl}/about): Architecture, verified features, and honest browser limits`,
+    siteConfig.contactEmail
+      ? `- [Contact](${siteUrl}/contact): Contact form and operator email (${siteConfig.contactEmail})`
+      : `- [Contact](${siteUrl}/contact): Issue reports and feedback form (no public email configured)`,
     '',
     '## Creator Guides',
     ...guideLines,
@@ -151,7 +155,14 @@ async function runPrerender() {
     writeRouteHtml(templateHtml, route, headHtml, appHtml);
   }
 
-  fs.writeFileSync(path.join(distDir, 'sitemap.xml'), buildSitemapXml(siteUrl, routes), 'utf8');
+  const guideUpdatedBySlug = new Map(guidesList.map((g) => [g.slug, g.updatedAt]));
+  const siteLastUpdated = siteConfig.lastUpdatedDate || '2026-12-25';
+
+  fs.writeFileSync(
+    path.join(distDir, 'sitemap.xml'),
+    buildSitemapXml(siteUrl, routes, siteLastUpdated, guideUpdatedBySlug),
+    'utf8'
+  );
   fs.writeFileSync(
     path.join(distDir, 'robots.txt'),
     buildRobotsTxt(siteUrl, siteConfig.allowAiCrawlers, siteConfig.appName),

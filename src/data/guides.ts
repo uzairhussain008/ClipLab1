@@ -1,4 +1,4 @@
-import { APP_CONFIG } from '../config/appConfig';
+import { APP_CONFIG, GUIDE_PUBLISHED_DATE, SITE_LAST_MODIFIED } from '../config/appConfig';
 
 export interface GuideSection {
   question: string;
@@ -34,7 +34,8 @@ export interface GuideArticle {
   includeLegalDisclaimer?: boolean;
 }
 
-const LAST_UPDATED = '2025-05-15';
+const PUBLISHED_AT = GUIDE_PUBLISHED_DATE;
+const LAST_UPDATED = SITE_LAST_MODIFIED;
 
 export const GUIDES: GuideArticle[] = [
   {
@@ -45,7 +46,7 @@ export const GUIDES: GuideArticle[] = [
       'Turn widescreen 16:9 gameplay into 9:16 YouTube Shorts, TikToks, and Reels in your browser using Smart follow tracking, HUD edge ignoring, or blur fill.',
     category: 'Vertical Framing',
     readTimeMinutes: 5,
-    publishedAt: LAST_UPDATED,
+    publishedAt: PUBLISHED_AT,
     updatedAt: LAST_UPDATED,
     quickAnswer:
       'Converting a 16:9 recording to 9:16 vertical cuts off roughly two-thirds of the horizontal frame. Instead of leaving a static center crop on empty scenery, use Smart follow motion tracking with outer HUD edge ignoring, or switch to a 100–140% blurred-background layout when minimaps and scoreboards matter.',
@@ -147,7 +148,7 @@ export const GUIDES: GuideArticle[] = [
       'Learn why Fast Mode (-c copy) cuts clips in seconds with zero quality loss and which editor features automatically trigger local H.264 re-encoding.',
     category: 'Performance & Codecs',
     readTimeMinutes: 5,
-    publishedAt: LAST_UPDATED,
+    publishedAt: PUBLISHED_AT,
     updatedAt: LAST_UPDATED,
     quickAnswer:
       `Fast Mode uses FFmpeg stream copy (-c copy) to slice compressed video and audio packets straight into a new file without decoding frames, finishing in seconds. Whenever you change aspect ratio to 9:16, add captions, overlay a PNG logo, zoom, or change speed, ${APP_CONFIG.appName} switches to single-pass H.264 + AAC veryfast re-encoding.`,
@@ -233,7 +234,7 @@ export const GUIDES: GuideArticle[] = [
       'Convert dual-layer OBS recordings with corner webcams into stacked 9:16 TikTok, Shorts, and Reels clips using interactive Gameplay and Facecam source boxes.',
     category: 'Creator Layouts',
     readTimeMinutes: 5,
-    publishedAt: LAST_UPDATED,
+    publishedAt: PUBLISHED_AT,
     updatedAt: LAST_UPDATED,
     quickAnswer:
       'When your 16:9 stream recording already has your webcam baked into a corner, standard vertical cropping cuts your face out completely. Switch Reframe Mode to Split layout (Gameplay + Facecam), drag the amber Gameplay box and teal Facecam box over your source video, set the split height slider (50%–80%), and export a clean stacked 1080×1920 MP4.',
@@ -307,7 +308,7 @@ export const GUIDES: GuideArticle[] = [
       'Generate local Whisper Tiny captions in your browser, pick Bold Pop or Boxed caption styles, edit lines inline, and import or export SRT and VTT subtitles.',
     category: 'Captions & Accessibility',
     readTimeMinutes: 6,
-    publishedAt: LAST_UPDATED,
+    publishedAt: PUBLISHED_AT,
     updatedAt: LAST_UPDATED,
     quickAnswer:
       `Many mobile viewers watch Reels and Shorts muted. ${APP_CONFIG.appName} runs the open-source Whisper Tiny speech model (~${APP_CONFIG.captions.estimatedModelSizeMB} MB Light CPU default or ~${APP_CONFIG.captions.estimatedGpuModelSizeMB} MB Fast GPU option) inside a local Web Worker using single-threaded WASM or optional WebGPU, letting you combine Auto (on-device), Manual lines, or .SRT import in one shared editor, apply 8 styles or deterministic Auto mix, and burn captions in or export .SRT/.VTT files.`,
@@ -386,11 +387,11 @@ export const GUIDES: GuideArticle[] = [
       ? 'How to Find Best Moments Using Audio, Motion & Speech Keywords (and Batch Export ZIP)'
       : 'How to Find Best Moments Using Audio, Motion & .SRT Keywords (and Batch Export ZIP)',
     metaDescription: APP_CONFIG.ENABLE_AUTO_CAPTIONS
-      ? `Use ${APP_CONFIG.appName} Auto clip everything to detect loud comms, high motion, and spoken keywords, review candidate clips, optionally apply hook lines, and export a .ZIP.`
-      : `Use ${APP_CONFIG.appName} Auto clip everything to detect loud audio peaks and high motion, apply Smart follow framing, review candidate clips, and export a .ZIP.`,
+      ? `Use ${APP_CONFIG.appName} Auto clip everything to detect loud comms, motion, and spoken keywords, review candidates, edit hooks, and batch export a .ZIP.`
+      : `Use ${APP_CONFIG.appName} Auto clip everything to detect loud audio peaks and high motion, apply Smart follow framing, review clips, and export a .ZIP.`,
     category: 'Smart Workflows',
     readTimeMinutes: 5,
-    publishedAt: LAST_UPDATED,
+    publishedAt: PUBLISHED_AT,
     updatedAt: LAST_UPDATED,
     quickAnswer: APP_CONFIG.ENABLE_AUTO_CAPTIONS
       ? 'Auto clip everything chains Smart Moments audio/motion scanning with optional local Whisper speech transcription to find your most active highlights in one pass. You can boost segments containing editable spoken keywords (like "no way" or "clutch"), inspect reason chips, trim every candidate on the Review screen, and download a single .ZIP archive.'
@@ -492,7 +493,7 @@ export const GUIDES: GuideArticle[] = [
       'Design crisp condensed or stencil channel stamps in the built-in Watermark Maker, send them straight to the editor, and avoid mobile safe-zone overlap.',
     category: 'Branding & Overlays',
     readTimeMinutes: 5,
-    publishedAt: LAST_UPDATED,
+    publishedAt: PUBLISHED_AT,
     updatedAt: LAST_UPDATED,
     quickAnswer:
       `Consistent channel branding helps viewers recognize re-shared highlights even without checking the uploader name. Use ${APP_CONFIG.appName}’s built-in Watermark Maker to render a crisp transparent PNG tag with condensed or stencil typography and drop shadow, send it straight into the editor’s Logo tab, and pair it with a 3-second top hook title.`,
@@ -568,7 +569,7 @@ export const GUIDES: GuideArticle[] = [
       'Understand why browser FFmpeg warns above 300 MB and 10 minutes, and learn the Fast Copy pre-slice workflow to edit large gameplay VODs without crashes.',
     category: 'Performance & Reliability',
     readTimeMinutes: 5,
-    publishedAt: LAST_UPDATED,
+    publishedAt: PUBLISHED_AT,
     updatedAt: LAST_UPDATED,
     quickAnswer:
       'Because single-threaded FFmpeg runs inside a 32-bit browser WebAssembly heap (capped around 1–2 GB), dropping an entire 2 GB 4K recording and triggering H.264 re-encoding can exhaust tab memory. Keep files under ~300 MB when possible, or use Fast Mode (-c copy) first to carve out 30–90s clips in seconds.',
@@ -643,13 +644,13 @@ export const GUIDES: GuideArticle[] = [
   },
   {
     slug: 'download-your-own-videos',
-    title: 'Export Your Own Videos via Official Platform Tools',
+    title: 'Save Your Own Videos via Platform Tools',
     h1: 'How to Download Your Own Videos Using Official Platform Options',
     metaDescription:
       `Save MP4 copies of your own uploads using official YouTube Studio, Instagram, and Facebook account options before editing locally in ${APP_CONFIG.appName}.`,
     category: 'Account Exports & Prep',
     readTimeMinutes: 5,
-    publishedAt: LAST_UPDATED,
+    publishedAt: PUBLISHED_AT,
     updatedAt: LAST_UPDATED,
     quickAnswer:
       `${APP_CONFIG.appName} runs strictly in your browser and never pulls videos from YouTube, Instagram, Facebook, TikTok, Twitch, or Kick links. Whenever you need to re-edit or repurpose your own uploaded video and no longer have the original recording file, sign in to your account and use each platform’s built-in official export or account data archive option, then drop the saved MP4 into ${APP_CONFIG.appName}.`,

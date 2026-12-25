@@ -80,32 +80,101 @@ function checkPreRenderedHtml() {
       })
   );
 
+  const seenTitles = new Map();
+  const seenDescriptions = new Map();
+
   for (const file of htmlFiles) {
     const fullPath = path.join(distDir, file.relPath);
     const html = fs.readFileSync(fullPath, 'utf8');
     const is404 = file.relPath === '404.html';
 
-    if (!/<title>[^<]+<\/title>/.test(html)) {
+    const titleMatch = html.match(/<title>([^<]+)<\/title>/);
+    if (!titleMatch) {
       console.error(`[seo-audit] Missing <title> in ${file.relPath}`);
       errors++;
+    } else {
+      const titleText = titleMatch[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"');
+      if (titleText.length > 60) {
+        console.error(`[seo-audit] Title exceeds 60 chars (${titleText.length}) in ${file.relPath}`);
+        errors++;
+      }
+      if (!is404) {
+        if (seenTitles.has(titleText)) {
+          console.error(`[seo-audit] Duplicate title "${titleText}" in ${file.relPath} and ${seenTitles.get(titleText)}`);
+          errors++;
+        }
+        seenTitles.set(titleText, file.relPath);
+      }
     }
-    if (!/<meta name="description" content="[^"]+"/.test(html)) {
+
+    const descMatch = html.match(/<meta name="description" content="([^"]+)"/);
+    if (!descMatch) {
       console.error(`[seo-audit] Missing meta description in ${file.relPath}`);
       errors++;
+    } else {
+      const descText = descMatch[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"');
+      if (descText.length > 160) {
+        console.error(`[seo-audit] Meta description exceeds 160 chars (${descText.length}) in ${file.relPath}`);
+        errors++;
+      }
+      if (!is404) {
+        if (seenDescriptions.has(descText)) {
+          console.error(`[seo-audit] Duplicate description in ${file.relPath} and ${seenDescriptions.get(descText)}`);
+          errors++;
+        }
+        seenDescriptions.set(descText, file.relPath);
+      }
     }
+
     if (!/<link rel="canonical" href="https?:\/\/[^"]+"/.test(html)) {
       console.error(`[seo-audit] Missing absolute canonical URL in ${file.relPath}`);
       errors++;
+    }
+    for (const ogProp of ['og:title', 'og:description', 'og:type', 'og:url', 'og:image']) {
+      if (!new RegExp(`<meta property="${ogProp}" content="[^"]+"`).test(html)) {
+        console.error(`[seo-audit] Missing ${ogProp} in ${file.relPath}`);
+        errors++;
+      }
     }
     if (!is404 && /content="noindex/i.test(html)) {
       console.error(`[seo-audit] Unexpected noindex tag in ${file.relPath}`);
       errors++;
     }
-    const h1Count = (html.match(/<h1[\s>]/g) || []).length;
+
+    const headingLevels = [...html.matchAll(/<h([1-6])[\s>]/g)].map((m) => Number(m[1]));
+    const h1Count = headingLevels.filter((lvl) => lvl === 1).length;
     if (h1Count !== 1) {
       console.error(`[seo-audit] Expected exactly 1 <h1> in ${file.relPath}, found ${h1Count}`);
       errors++;
     }
+    if (headingLevels.length === 0 || headingLevels[0] !== 1) {
+      console.error(`[seo-audit] First heading must be <h1> in ${file.relPath}`);
+      errors++;
+    }
+    for (let i = 1; i < headingLevels.length; i++) {
+      if (headingLevels[i] - headingLevels[i - 1] > 1) {
+        console.error(
+          `[seo-audit] Skipped heading level h${headingLevels[i - 1]} -> h${headingLevels[i]} in ${file.relPath}`
+        );
+        errors++;
+      }
+    }
+
+    const jsonLdMatches = html.matchAll(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g);
+    for (const match of jsonLdMatches) {
+      try {
+        JSON.parse(match[1]);
+      } catch {
+        console.error(`[seo-audit] Invalid JSON-LD block in ${file.relPath}`);
+        errors++;
+      }
+    }
+
+    if (/Cookie Notice \(Placeholder\)|2025-05-15|hello@cliplab1\.example/i.test(html)) {
+      console.error(`[seo-audit] Stale placeholder/date/example text found in ${file.relPath}`);
+      errors++;
+    }
+
     if (html.includes('<!--cliplab-ssr-outlet-->')) {
       console.error(`[seo-audit] Unreplaced SSR outlet placeholder in ${file.relPath}`);
       errors++;
@@ -124,11 +193,115 @@ function checkPreRenderedHtml() {
     }
   }
 
+  // Sitemap & robots audit
+  const sitemapPath = path.join(distDir, 'sitemap.xml');
+  const robotsPath = path.join(distDir, 'robots.txt');
+  const llmsPath = path.join(distDir, 'llms.txt');
+  if (!fs.existsSync(sitemapPath) || !fs.existsSync(robotsPath) || !fs.existsSync(llmsPath)) {
+    console.error('[seo-audit] Missing sitemap.xml, robots.txt, or llms.txt in dist/');
+    errors++;
+  } else {
+    const sitemap = fs.readFileSync(sitemapPath, 'utf8');
+    if (sitemap.includes('?template=')) {
+      console.error('[seo-audit] sitemap.xml must not include ?template= URLs');
+      errors++;
+    }
+    const lastmods = [...sitemap.matchAll(/<lastmod>([^<]+)<\/lastmod>/g)].map((m) => m[1]);
+    for (const d of lastmods) {
+      if (d < '2026-11-20' || d === '2025-05-15') {
+        console.error(`[seo-audit] Invalid sitemap lastmod "${d}"`);
+        errors++;
+      }
+    }
+
+    const robots = fs.readFileSync(robotsPath, 'utf8');
+    if (!robots.includes('Allow: /') || !robots.includes('Sitemap: ') || /Disallow: \/(\*\.js|\*\.css|\*\.wasm|assets|ffmpeg)/i.test(robots)) {
+      console.error('[seo-audit] robots.txt must allow resources and link to sitemap.xml');
+      errors++;
+    }
+
+    const llms = fs.readFileSync(llmsPath, 'utf8');
+    if (/\.example\b|2025-05-15/i.test(llms)) {
+      console.error('[seo-audit] llms.txt contains .example address or stale date');
+      errors++;
+    }
+  }
+
   if (errors > 0) {
     throw new Error(`[seo-audit] Failed with ${errors} HTML verification issue(s).`);
   }
-  console.log(`[seo-audit] Verified ${htmlFiles.length} pre-rendered HTML files and internal links cleanly.`);
+  console.log(`[seo-audit] Verified ${htmlFiles.length} pre-rendered HTML files, heading hierarchy, JSON-LD, sitemap, robots, and internal links cleanly.`);
+}
+
+function checkAdsSafetyInDist() {
+  const allFiles = walkFiles(distDir);
+  const scannable = allFiles.filter((f) => {
+    if (
+      f.relPath.startsWith('ffmpeg/') ||
+      f.relPath.startsWith('fonts/') ||
+      f.relPath.startsWith('assets/aistudio/') ||
+      f.relPath === 'sw.js' ||
+      f.relPath.endsWith('.wasm') ||
+      f.relPath.endsWith('.png') ||
+      f.relPath.endsWith('.ico') ||
+      f.relPath.endsWith('.ttf')
+    ) {
+      return false;
+    }
+    return /\.(html|js|mjs|css|txt|xml|webmanifest)$/i.test(f.relPath);
+  });
+
+  const rules = [
+    { label: 'monetag', regex: /monetag/i },
+    { label: 'propeller', regex: /propeller/i },
+    { label: 'abscloud.org', regex: /abscloud\.org/i },
+    { label: 'bauval.org', regex: /bauval\.org/i },
+    { label: 'data-cfasync', regex: /data-cfasync/i },
+    { label: 'data-zone', regex: /data-zone/i },
+    { label: 'zoneId', regex: /\bzoneId\b/i },
+    { label: 'Notification.requestPermission', regex: /Notification\.requestPermission/i },
+    { label: 'serviceWorker.register', regex: /serviceWorker\.register/i },
+  ];
+
+  let errors = 0;
+  for (const file of scannable) {
+    const text = fs.readFileSync(path.join(distDir, file.relPath), 'utf8');
+    for (const rule of rules) {
+      if (rule.regex.test(text)) {
+        console.error(`[ads-audit] Forbidden "${rule.label}" found in dist/${file.relPath}`);
+        errors++;
+      }
+    }
+  }
+
+  const swFile = path.join(distDir, 'sw.js');
+  if (!fs.existsSync(swFile)) {
+    console.error('[ads-audit] Missing self-destroying dist/sw.js');
+    errors++;
+  } else {
+    const swText = fs.readFileSync(swFile, 'utf8');
+    if (
+      !swText.includes('registration.unregister') ||
+      !swText.includes('caches.delete') ||
+      /addEventListener\s*\(\s*['"](fetch|push|notificationclick)['"]/i.test(swText)
+    ) {
+      console.error('[ads-audit] dist/sw.js is not strictly self-destroying');
+      errors++;
+    }
+  }
+
+  const gscFile = path.join(distDir, 'google978630c5644c9416.html');
+  if (!fs.existsSync(gscFile)) {
+    console.error('[ads-audit] Missing dist/google978630c5644c9416.html');
+    errors++;
+  }
+
+  if (errors > 0) {
+    throw new Error(`[ads-audit] Failed with ${errors} ad safety issue(s) in dist/.`);
+  }
+  console.log(`[ads-audit] Scanned ${scannable.length} built files cleanly (zero banned ad/push/SW code).`);
 }
 
 checkDeploymentSizes();
 checkPreRenderedHtml();
+checkAdsSafetyInDist();

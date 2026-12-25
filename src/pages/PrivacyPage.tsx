@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { APP_CONFIG } from '../config/appConfig';
 
 export function PrivacyPage() {
@@ -57,9 +58,11 @@ export function PrivacyPage() {
         <section className="space-y-2">
           <h2 className="font-display text-xl font-bold text-[#eef2f6]">3. Advertising (When Enabled)</h2>
           <p>
-            If advertising is enabled by the site operator, third-party ad networks (such as Google
-            AdSense or Adsterra) may set cookies or use device identifiers to serve and measure ads.
-            You can revisit your preference anytime via Cookie Settings in the footer.
+            If advertising is enabled by the site operator, only banner or native ads (currently
+            Adsterra; Google AdSense may be considered later) load after you click Accept in the
+            cookie banner, after the page finishes loading and becomes idle, and never while a video
+            is processing. Those ad partners may set cookies or use device identifiers to serve and
+            measure ads. You can revisit your preference anytime via Cookie Settings in the footer.
           </p>
         </section>
 

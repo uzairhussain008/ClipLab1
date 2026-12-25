@@ -8,6 +8,7 @@ import { Logo } from './Logo';
 
 const NAV_ITEMS = [
   { to: '/editor', label: 'Editor' },
+  { to: '/templates', label: 'Templates' },
   { to: '/watermark-maker', label: 'Watermark Maker' },
   { to: '/guides', label: 'Guides' },
   { to: '/how-it-works', label: 'How It Works' },
@@ -16,7 +17,16 @@ const NAV_ITEMS = [
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const { cookieConsent, setCookieConsent, reopenCookieBanner } = useClipLab();
+  const {
+    cookieConsent,
+    setCookieConsent,
+    cookieSettingsOpen,
+    reopenCookieBanner,
+    closeCookieSettings,
+  } = useClipLab();
+  const consentRequired = APP_CONFIG.adsEnabled || APP_CONFIG.analyticsEnabled;
+  const showConsentBanner =
+    cookieSettingsOpen || (consentRequired && cookieConsent === 'pending');
 
   return (
     <div className="min-h-screen flex flex-col bg-[#0e1217] text-[#eef2f6]">
@@ -32,7 +42,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <Logo />
           </Link>
 
-          <nav aria-label="Primary" className="hidden md:flex items-center gap-6">
+          <nav aria-label="Primary" className="hidden md:flex items-center gap-4 lg:gap-6">
             {NAV_ITEMS.map((item) => (
               <NavLink
                 key={item.to}
@@ -104,38 +114,60 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
       <main className="flex-1">{children}</main>
 
-      {/* Cookie / Consent Banner Placeholder (in-flow above footer so it never covers Export/Download controls) */}
-      {cookieConsent === 'pending' && (
+      {/* Cookie / Local Storage Consent Banner (only shown automatically when ads or analytics are enabled) */}
+      {showConsentBanner && (
         <div
+          id="cookie-settings-panel"
           role="region"
           aria-label="Cookie and privacy consent"
           className="border-t border-[#39475a] bg-[#151b22] px-4 sm:px-6 py-3 mt-8"
         >
           <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <p className="text-xs text-[#eef2f6] leading-relaxed">
-              <strong className="font-semibold">Cookie Notice (Placeholder):</strong> Video editing
-              runs locally with zero uploads. When ads are enabled, third-party ad partners may
-              store cookies. Review{' '}
+              <strong className="font-semibold">Cookie &amp; Local Storage Notice:</strong> Video
+              files stay in local browser memory and are never uploaded. {APP_CONFIG.appName} stores
+              your consent preference
+              {APP_CONFIG.ENABLE_AUTO_CAPTIONS ? ' and optional Light/Fast speech mode choice' : ''}{' '}
+              in <code className="font-mono-num text-[11px]">localStorage</code>.{' '}
+              {consentRequired
+                ? 'Third-party ads (when enabled) load only after you click Accept. Use Cookie Settings below or in the footer to change your choice anytime. See our '
+                : 'Advertising and analytics are currently disabled on this site, so no ad cookies are loaded. See our '}
               <Link to="/privacy" className="text-[#e59a24] underline">
-                Privacy
+                Privacy Policy
               </Link>{' '}
-              for your jurisdiction.
+              and{' '}
+              <a href="#cookie-settings-trigger" className="text-[#e59a24] underline">
+                Cookie Settings
+              </a>
+              .
             </p>
             <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setCookieConsent('essential')}
-                className="px-3 py-1.5 rounded border border-[#39475a] text-xs font-medium text-[#9aa7b8] hover:text-[#eef2f6] hover:border-[#6c7a8c] whitespace-nowrap cursor-pointer"
-              >
-                Essential Only
-              </button>
-              <button
-                type="button"
-                onClick={() => setCookieConsent('accepted')}
-                className="px-3 py-1.5 rounded bg-[#e59a24] hover:bg-[#f0ab3c] text-[#0e1217] text-xs font-semibold whitespace-nowrap cursor-pointer"
-              >
-                Accept
-              </button>
+              {consentRequired ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setCookieConsent('essential')}
+                    className="px-3 py-1.5 rounded border border-[#39475a] text-xs font-medium text-[#9aa7b8] hover:text-[#eef2f6] hover:border-[#6c7a8c] whitespace-nowrap cursor-pointer"
+                  >
+                    Essential Only
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCookieConsent('accepted')}
+                    className="px-3 py-1.5 rounded bg-[#e59a24] hover:bg-[#f0ab3c] text-[#0e1217] text-xs font-semibold whitespace-nowrap cursor-pointer"
+                  >
+                    Accept
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={closeCookieSettings}
+                  className="px-3 py-1.5 rounded border border-[#39475a] text-xs font-medium text-[#eef2f6] hover:border-[#6c7a8c] whitespace-nowrap cursor-pointer"
+                >
+                  Close
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -184,6 +216,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 Contact
               </Link>
               <button
+                id="cookie-settings-trigger"
                 type="button"
                 onClick={reopenCookieBanner}
                 className="text-left hover:text-[#eef2f6] underline underline-offset-2 whitespace-nowrap cursor-pointer"

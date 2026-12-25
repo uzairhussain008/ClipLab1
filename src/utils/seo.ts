@@ -128,7 +128,7 @@ export function getSeoForRoute(pathname: string): HeadMetaData {
           name: appName,
           url: buildAbsoluteUrl('/'),
           logo: `${APP_CONFIG.SITE_URL}/icon-512.png`,
-          email: APP_CONFIG.contactEmail,
+          ...(APP_CONFIG.contactEmail ? { email: APP_CONFIG.contactEmail } : {}),
         },
         {
           '@context': 'https://schema.org',
@@ -446,7 +446,7 @@ export function getSeoForRoute(pathname: string): HeadMetaData {
     return {
       title: clampText(`Contact | ${appName}`, 60),
       description: clampText(
-        `Report browser codec issues, suggest presets, or reach the ${appName} operator directly via prepared email draft.`,
+        `Report browser or codec issues, suggest clip templates, or reach the ${appName} operator through the contact form.`,
         160
       ),
       canonicalUrl: buildAbsoluteUrl('/contact'),
@@ -495,7 +495,9 @@ export function renderHeadTagsHtml(
     `<meta property="og:type" content="${escapeHtmlAttr(meta.ogType)}" data-cliplab-seo="true" />`,
     `<meta property="og:url" content="${escapeHtmlAttr(meta.canonicalUrl)}" data-cliplab-seo="true" />`,
     `<meta property="og:site_name" content="${escapeHtmlAttr(APP_CONFIG.appName)}" data-cliplab-seo="true" />`,
+    `<meta property="og:locale" content="en_US" data-cliplab-seo="true" />`,
     `<meta property="og:image" content="${escapeHtmlAttr(meta.ogImage)}" data-cliplab-seo="true" />`,
+    `<meta property="og:image:alt" content="${escapeHtmlAttr(APP_CONFIG.appName)} browser video clipper preview" data-cliplab-seo="true" />`,
     `<meta property="og:image:width" content="1200" data-cliplab-seo="true" />`,
     `<meta property="og:image:height" content="630" data-cliplab-seo="true" />`,
     `<meta name="twitter:card" content="summary_large_image" data-cliplab-seo="true" />`,

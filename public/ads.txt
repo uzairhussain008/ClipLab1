@@ -1,5 +1,6 @@
-# ClipLab1 ads.txt placeholder
-# Replace this file with your authorized digital sellers entries when enabling ads.
+# ClipLab1 ads.txt
+# Monetization policy: Adsterra only for now (Google AdSense may be added later once approved).
+# Leave this file comment-only until your ad network dashboard provides real authorized seller lines.
+# Never invent publisher IDs or paste lines from removed networks.
 # Format: <exchange domain>, <publisher account ID>, <DIRECT or RESELLER>, <certification authority ID>
-# Example (Google AdSense):
-# google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0
+# Paste only verified Adsterra entries provided by your account manager/dashboard below this line:

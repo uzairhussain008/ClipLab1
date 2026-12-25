@@ -76,7 +76,9 @@ export function RouteSeoManager() {
     upsertManagedMeta('property', 'og:type', meta.ogType);
     upsertManagedMeta('property', 'og:url', meta.canonicalUrl);
     upsertManagedMeta('property', 'og:site_name', APP_CONFIG.appName);
+    upsertManagedMeta('property', 'og:locale', 'en_US');
     upsertManagedMeta('property', 'og:image', meta.ogImage);
+    upsertManagedMeta('property', 'og:image:alt', `${APP_CONFIG.appName} browser video clipper preview`);
     upsertManagedMeta('name', 'twitter:card', 'summary_large_image');
     upsertManagedMeta('name', 'twitter:title', meta.title);
     upsertManagedMeta('name', 'twitter:description', meta.description);

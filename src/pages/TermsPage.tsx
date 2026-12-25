@@ -5,11 +5,11 @@ export function TermsPage() {
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-6">
       <div className="border-b border-[#2a3544] pb-5 space-y-2">
         <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#eef2f6]">
-          Terms of Use (Template)
+          Terms of Use
         </h1>
         <p className="text-xs text-[#e59a24]">
-          Site owner notice: Review and adapt these terms for your operating jurisdiction before
-          public launch.
+          Site owner notice: The site owner should review and adapt these terms for their operating
+          jurisdiction before public launch.
         </p>
       </div>
 

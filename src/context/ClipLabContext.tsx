@@ -11,7 +11,11 @@ interface ClipLabContextValue {
   setTransferredLogo: (logo: TransferredLogo | null) => void;
   cookieConsent: 'pending' | 'accepted' | 'essential';
   setCookieConsent: (status: 'accepted' | 'essential') => void;
+  cookieSettingsOpen: boolean;
   reopenCookieBanner: () => void;
+  closeCookieSettings: () => void;
+  isProcessing: boolean;
+  setIsProcessing: (active: boolean) => void;
 }
 
 const ClipLabContext = createContext<ClipLabContextValue | null>(null);
@@ -23,6 +27,8 @@ export function ClipLabProvider({ children }: { children: React.ReactNode }) {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [fileWarnings, setFileWarnings] = useState<string[]>([]);
   const [transferredLogo, setTransferredLogo] = useState<TransferredLogo | null>(null);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [cookieSettingsOpen, setCookieSettingsOpen] = useState(false);
   const [cookieConsent, setCookieConsentState] = useState<'pending' | 'accepted' | 'essential'>(() => {
     if (typeof window === 'undefined') return 'pending';
     try {
@@ -63,6 +69,7 @@ export function ClipLabProvider({ children }: { children: React.ReactNode }) {
 
   const setCookieConsent = (status: 'accepted' | 'essential') => {
     setCookieConsentState(status);
+    setCookieSettingsOpen(false);
     try {
       localStorage.setItem(CONSENT_STORAGE_KEY, status);
     } catch {
@@ -71,7 +78,11 @@ export function ClipLabProvider({ children }: { children: React.ReactNode }) {
   };
 
   const reopenCookieBanner = () => {
-    setCookieConsentState('pending');
+    setCookieSettingsOpen(true);
+  };
+
+  const closeCookieSettings = () => {
+    setCookieSettingsOpen(false);
   };
 
   return (
@@ -86,7 +97,11 @@ export function ClipLabProvider({ children }: { children: React.ReactNode }) {
         setTransferredLogo,
         cookieConsent,
         setCookieConsent,
+        cookieSettingsOpen,
         reopenCookieBanner,
+        closeCookieSettings,
+        isProcessing,
+        setIsProcessing,
       }}
     >
       {children}

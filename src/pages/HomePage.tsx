@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Archive,
+  ArrowRight,
   Film,
   Layers,
   Lock,
@@ -13,6 +14,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { APP_CONFIG } from '../config/appConfig';
+import { GUIDES } from '../data/guides';
 import { useClipLab } from '../context/ClipLabContext';
 import { CitySkylineBackdrop } from '../components/CitySkylineHero';
 import { AdSlot } from '../components/AdSlot';
@@ -375,6 +377,90 @@ export function HomePage() {
               saved to accounts or servers — export your clips or .ZIP before closing the tab.
             </li>
           </ul>
+        </section>
+
+        {/* Popular Guides & Key Tool Links (plain crawlable HTML links 1 click from Home) */}
+        <section
+          aria-labelledby="popular-guides-heading"
+          className="rounded-md border border-[#2a3544] bg-[#151b22] p-6 space-y-5"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-[#2a3544] pb-4">
+            <div>
+              <h2 id="popular-guides-heading" className="font-display text-2xl font-bold text-[#eef2f6]">
+                Popular guides
+              </h2>
+              <p className="text-xs sm:text-sm text-[#9aa7b8] mt-1">
+                Step-by-step workflows for vertical reframing, fast stream-copy trims, split-screen
+                layouts, and captions.
+              </p>
+            </div>
+            <Link
+              to="/guides"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#e59a24] hover:text-[#f0ab3c] whitespace-nowrap"
+            >
+              <span>All guides</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {[
+              'cut-16-9-gameplay-into-9-16-shorts',
+              'fast-copy-trimming-vs-reencoding',
+              'split-screen-gameplay-and-facecam-reels',
+              APP_CONFIG.ENABLE_AUTO_CAPTIONS
+                ? 'on-device-auto-captions-and-srt-workflow'
+                : 'auto-clip-smart-moments-batch-export',
+            ]
+              .map((slug) => GUIDES.find((g) => g.slug === slug))
+              .filter((g): g is NonNullable<typeof g> => Boolean(g))
+              .map((guide) => (
+                <article
+                  key={guide.slug}
+                  className="rounded border border-[#2a3544] bg-[#0e1217] p-4 flex flex-col justify-between gap-2"
+                >
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#e59a24]">
+                      {guide.category}
+                    </div>
+                    <h3 className="font-display text-lg font-bold text-[#eef2f6]">
+                      <Link
+                        to={`/guides/${guide.slug}`}
+                        className="hover:text-[#e59a24] transition-colors"
+                      >
+                        {guide.title}
+                      </Link>
+                    </h3>
+                    <p className="text-xs text-[#9aa7b8] leading-relaxed">{guide.metaDescription}</p>
+                  </div>
+                  <div>
+                    <Link
+                      to={`/guides/${guide.slug}`}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#e59a24] hover:text-[#f0ab3c]"
+                    >
+                      <span>Read guide</span>
+                      <ArrowRight className="w-3 h-3" />
+                    </Link>
+                  </div>
+                </article>
+              ))}
+          </div>
+
+          <div className="border-t border-[#2a3544] pt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+            <span className="text-[#9aa7b8] font-medium">More tools &amp; docs:</span>
+            <Link to="/templates" className="text-[#eef2f6] hover:text-[#e59a24] underline underline-offset-4">
+              Templates
+            </Link>
+            <Link to="/how-it-works" className="text-[#eef2f6] hover:text-[#e59a24] underline underline-offset-4">
+              How It Works
+            </Link>
+            <Link to="/watermark-maker" className="text-[#eef2f6] hover:text-[#e59a24] underline underline-offset-4">
+              Watermark Maker
+            </Link>
+            <Link to="/about" className="text-[#eef2f6] hover:text-[#e59a24] underline underline-offset-4">
+              About {APP_CONFIG.appName}
+            </Link>
+          </div>
         </section>
 
         <AdSlot placement="below-editor" />

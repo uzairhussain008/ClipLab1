@@ -20,6 +20,19 @@ export interface ShowcaseVideoAsset {
 const APP_NAME = 'ClipLab1';
 export const DEFAULT_SITE_URL = 'https://cliplab1.ai.studio';
 
+export const SITE_LAST_MODIFIED = '2026-12-25';
+export const GUIDE_PUBLISHED_DATE = '2026-11-24';
+
+export function resolveContactEmail(rawValue?: string): string {
+  const trimmed = (rawValue ?? '').trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  if (lower === 'placeholder' || lower === 'none' || lower.endsWith('.example')) {
+    return '';
+  }
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed) ? trimmed : '';
+}
+
 export function resolveEnableAutoCaptions(rawValue?: string): boolean {
   const cleaned = (rawValue ?? '').trim().toLowerCase();
   return cleaned !== 'false' && cleaned !== '0';
@@ -59,7 +72,12 @@ export const APP_CONFIG = {
   ENABLE_AUTO_CAPTIONS,
   tagline: 'In-browser video clipper for gamers & short-form creators.',
   entitySentence: `${APP_NAME} is a free, browser-based video clipper that processes files locally on your device.`,
-  contactEmail: 'hello@cliplab1.example',
+  /** Optional operator contact email via VITE_CONTACT_EMAIL (empty if unconfigured; never an .example placeholder) */
+  contactEmail: resolveContactEmail(metaEnv.VITE_CONTACT_EMAIL),
+  /** Optional operator name displayed on /about via VITE_OPERATOR_NAME (hidden when empty) */
+  operatorName: (metaEnv.VITE_OPERATOR_NAME || '').trim(),
+  /** Real last-edited date for static pages and guides (ISO YYYY-MM-DD) */
+  lastUpdatedDate: SITE_LAST_MODIFIED,
   /** Canonical public site URL (override with VITE_SITE_URL in production builds) */
   SITE_URL: resolveSiteUrl(metaEnv.VITE_SITE_URL),
   /** Base path or CORS-enabled origin URL for self-hosted ffmpeg-core.js + ffmpeg-core.wasm */
@@ -82,13 +100,18 @@ export const APP_CONFIG = {
   mobileFileWarningMB: 120,
   /** Monetization toggle — disabled by default. Set true via VITE_ADS_ENABLED=true when ready. */
   adsEnabled: metaEnv.VITE_ADS_ENABLED === 'true',
+  /** Optional analytics flag — consent banner appears only when adsEnabled or analyticsEnabled is true. */
+  analyticsEnabled: metaEnv.VITE_ANALYTICS_ENABLED === 'true',
   adConfig: {
-    network: metaEnv.VITE_AD_NETWORK || 'placeholder',
-    publisherId: metaEnv.VITE_AD_PUBLISHER_ID || '',
+    /** Only "adsterra" banner/native integration is active when adsEnabled is true. */
+    network: (metaEnv.VITE_AD_NETWORK || 'placeholder').trim().toLowerCase(),
+    publisherId: (metaEnv.VITE_AD_PUBLISHER_ID || '').trim(),
+    /** Optional HTTPS script host from your Adsterra dashboard (e.g. without trailing slash). */
+    scriptHost: (metaEnv.VITE_AD_SCRIPT_HOST || '').trim().replace(/\/+$/, ''),
     slots: {
-      sidebar: metaEnv.VITE_AD_SLOT_SIDEBAR || '',
-      belowEditor: metaEnv.VITE_AD_SLOT_BELOW_EDITOR || '',
-      footer: metaEnv.VITE_AD_SLOT_FOOTER || '',
+      sidebar: (metaEnv.VITE_AD_SLOT_SIDEBAR || '').trim(),
+      belowEditor: (metaEnv.VITE_AD_SLOT_BELOW_EDITOR || '').trim(),
+      footer: (metaEnv.VITE_AD_SLOT_FOOTER || '').trim(),
     },
   },
   platformLimits: {

@@ -190,6 +190,7 @@ export function EditorPage() {
     setSourceVideo,
     transferredLogo,
     setTransferredLogo,
+    setIsProcessing,
   } = useClipLab();
 
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -290,8 +291,14 @@ export function EditorPage() {
     return () => {
       exportedUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
       analysisAbortRef.current?.abort();
+      setIsProcessing(false);
     };
-  }, []);
+  }, [setIsProcessing]);
+
+  // Prevent ad loading/refreshing while any heavy local processing is running
+  useEffect(() => {
+    setIsProcessing(isExporting || isAnalyzing || isAutoClipping || isGeneratingCaptions);
+  }, [isExporting, isAnalyzing, isAutoClipping, isGeneratingCaptions, setIsProcessing]);
 
   // Pick up watermark sent from /watermark-maker
   useEffect(() => {
@@ -1417,7 +1424,10 @@ export function EditorPage() {
           </p>
         </div>
 
-        <div className="rounded-md border border-[#39475a] bg-[#151b22] p-8 sm:p-12 text-center space-y-5">
+        <div
+          data-testid="editor-upload-area"
+          className="rounded-md border border-[#39475a] bg-[#151b22] p-8 sm:p-12 text-center space-y-5"
+        >
           <input
             ref={replaceInputRef}
             type="file"
@@ -2791,7 +2801,10 @@ export function EditorPage() {
           </div>
 
           {/* Export Panel */}
-          <div className="rounded-md border border-[#2a3544] bg-[#151b22] p-4 space-y-4">
+          <div
+            data-testid="editor-export-panel"
+            className="rounded-md border border-[#2a3544] bg-[#151b22] p-4 space-y-4"
+          >
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-lg font-bold text-[#eef2f6]">Export Clip</h2>
               <span

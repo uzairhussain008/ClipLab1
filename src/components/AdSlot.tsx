@@ -1,6 +1,14 @@
+import { useEffect, useRef, useState } from 'react';
 import { APP_CONFIG } from '../config/appConfig';
+import { useClipLab } from '../context/ClipLabContext';
+import {
+  type AdPlacement,
+  canLoadAds,
+  injectAdsterraBannerOnce,
+  scheduleAfterLoadAndIdle,
+} from '../utils/adLoader';
 
-export type AdPlacement = 'sidebar' | 'below-editor' | 'footer';
+export type { AdPlacement };
 
 interface AdSlotProps {
   placement: AdPlacement;
@@ -18,45 +26,86 @@ const PLACEMENT_STYLES: Record<
   },
   'below-editor': {
     minHeight: 'min-h-[90px]',
-    label: 'Leaderboard Advertisement (728×90)',
+    label: 'Banner Advertisement',
     slotKey: 'belowEditor',
   },
   footer: {
     minHeight: 'min-h-[90px]',
-    label: 'Footer Advertisement (728×90)',
+    label: 'Banner Advertisement',
     slotKey: 'footer',
   },
 };
 
 /**
- * Network-agnostic ad container with reserved dimensions to prevent layout shift (CLS).
- * When APP_CONFIG.adsEnabled is false, no ad scripts or ad labels load, while space remains reserved.
+ * Single Adsterra banner/native ad container with reserved dimensions to prevent layout shift (CLS).
+ * Loads only when VITE_ADS_ENABLED="true", network is "adsterra", required VITE_AD_* values exist,
+ * the user clicked "Accept" in the consent banner, the page finished loading and reached idle,
+ * and no video processing (export/analysis/captioning) is running.
  */
 export function AdSlot({ placement, className = '' }: AdSlotProps) {
   const meta = PLACEMENT_STYLES[placement];
+  const { cookieConsent, isProcessing } = useClipLab();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
-  if (!APP_CONFIG.adsEnabled) {
+  const unitId = APP_CONFIG.adConfig.slots[meta.slotKey];
+  const allowedToLoad = canLoadAds({
+    adsEnabled: APP_CONFIG.adsEnabled,
+    network: APP_CONFIG.adConfig.network,
+    publisherId: APP_CONFIG.adConfig.publisherId,
+    scriptHost: APP_CONFIG.adConfig.scriptHost,
+    slotKey: unitId,
+    consent: cookieConsent,
+    isProcessing,
+    placement,
+  });
+
+  useEffect(() => {
+    if (!allowedToLoad || loadFailed) return;
+    const target = containerRef.current;
+    if (!target) return;
+
+    const cancelSchedule = scheduleAfterLoadAndIdle(() => {
+      injectAdsterraBannerOnce({
+        container: target,
+        placement,
+        scriptHost: APP_CONFIG.adConfig.scriptHost,
+        slotKey: unitId,
+        onError: () => setLoadFailed(true),
+      });
+    });
+
+    return cancelSchedule;
+  }, [allowedToLoad, loadFailed, placement, unitId]);
+
+  if (!allowedToLoad || loadFailed) {
     return (
       <div
         aria-hidden="true"
         data-ad-reserved={placement}
-        className={`w-full ${meta.minHeight} ${className}`}
+        className={`w-full max-w-full overflow-hidden ${meta.minHeight} ${className}`}
       />
     );
   }
-
-  const unitId = APP_CONFIG.adConfig.slots[meta.slotKey];
 
   return (
     <aside
       aria-label="Sponsored placement"
       data-ad-network={APP_CONFIG.adConfig.network}
+      data-ad-format="banner"
+      data-ad-placement={placement}
       data-ad-publisher={APP_CONFIG.adConfig.publisherId}
       data-ad-slot={unitId}
-      className={`w-full rounded-md border border-[#2a3544] bg-[#151b22] flex flex-col items-center justify-center px-4 py-3 text-center ${meta.minHeight} ${className}`}
+      className={`w-full max-w-full overflow-hidden rounded-md border border-[#2a3544] bg-[#151b22] flex flex-col items-center justify-center px-3 py-2 text-center ${meta.minHeight} ${className}`}
     >
-      <span className="text-[11px] uppercase tracking-wider text-[#6c7a8c]">Advertisement</span>
-      <span className="text-xs text-[#9aa7b8] mt-1">{meta.label}</span>
+      <span className="text-[10px] uppercase tracking-wider text-[#6c7a8c] mb-1">
+        Advertisement
+      </span>
+      <div
+        ref={containerRef}
+        className="w-full max-w-full flex items-center justify-center overflow-hidden"
+        aria-label={meta.label}
+      />
     </aside>
   );
 }

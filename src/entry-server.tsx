@@ -31,10 +31,13 @@ export const siteConfig = {
   enableAutoCaptions: APP_CONFIG.ENABLE_AUTO_CAPTIONS,
   faqCount: HOW_IT_WORKS_FAQS.length,
   indexNowKey: APP_CONFIG.siteVerification.indexNowKey,
+  contactEmail: APP_CONFIG.contactEmail,
+  lastUpdatedDate: APP_CONFIG.lastUpdatedDate,
 };
 
 export const guidesList = GUIDES.map((g) => ({
   slug: g.slug,
   h1: g.h1,
   metaDescription: g.metaDescription,
+  updatedAt: g.updatedAt,
 }));
