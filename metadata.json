@@ -2,5 +2,7 @@
   "name": "ClipLab",
   "description": "Free 100% client-side video clipping, vertical crop, watermark, and short-form export tool for gamers and creators.",
   "requestFramePermissions": [],
-  "majorCapabilities": []
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
