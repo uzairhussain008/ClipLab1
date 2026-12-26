@@ -25,6 +25,7 @@ function collectFiles(dir: string, exts: Set<string>, out: string[] = []): strin
       rel === 'backup-before-trust-crawl-fixes' ||
       rel === 'backup-before-tech-fixes' ||
       rel === 'backup-before-action-follow-speed' ||
+      rel === 'backup-before-export-expectations' ||
       rel.startsWith('public/ffmpeg') ||
       rel.startsWith('public/fonts') ||
       rel.startsWith('public/assets/aistudio')

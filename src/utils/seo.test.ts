@@ -274,7 +274,8 @@ function walkAllRepoTextFiles(dir: string, results: string[] = []): string[] {
       entry.name === 'backup-before-ads-cleanup' ||
       entry.name === 'backup-before-trust-crawl-fixes' ||
       entry.name === 'backup-before-tech-fixes' ||
-      entry.name === 'backup-before-action-follow-speed'
+      entry.name === 'backup-before-action-follow-speed' ||
+      entry.name === 'backup-before-export-expectations'
     ) {
       continue;
     }

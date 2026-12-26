@@ -29,6 +29,7 @@
     "backup-before-ads-cleanup",
     "backup-before-trust-crawl-fixes",
     "backup-before-tech-fixes",
-    "backup-before-action-follow-speed"
+    "backup-before-action-follow-speed",
+    "backup-before-export-expectations"
   ]
 }

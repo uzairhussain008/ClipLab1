@@ -73,7 +73,14 @@ import { VideoPreview } from '../components/VideoPreview';
 import { CAPTION_PRESET_DEFAULTS, groupWordsIntoLines } from '../utils/captions';
 import { resolveCaptionMixDecisions } from '../utils/captionStyleMix';
 import { formatFileSize, isLowMemoryOrMobileDevice, validateVideoFile } from '../utils/deviceCheck';
-import { shouldWarnZoomSlowOnPhones, ZOOM_PHONE_SPEED_WARNING } from '../utils/exportProgress';
+import {
+  computeDeviceExportEstimate,
+  type DeviceExportEstimate,
+  FAST_COPY_INSTANT_NOTE,
+  getDefaultExportQuality,
+  shouldWarnZoomSlowOnPhones,
+  ZOOM_PHONE_SPEED_WARNING,
+} from '../utils/exportProgress';
 import { getProcessingMode } from '../utils/ffmpegArgs';
 import {
   canAttemptAutoSampleOnLoad,
@@ -290,6 +297,16 @@ export function EditorPage() {
   const [exportStatusNote, setExportStatusNote] = useState<string | null>(null);
   const [outputs, setOutputs] = useState<ExportedOutput[]>([]);
 
+  const hasManualQualityChoiceRef = useRef(false);
+  const [deviceEstimate, setDeviceEstimate] = useState<DeviceExportEstimate | null>(null);
+  const [isBenchmarking, setIsBenchmarking] = useState(false);
+  const benchmarkSeqRef = useRef(0);
+  const lastBenchSampleRef = useRef<{
+    filterKey: string;
+    benchDurationSec: number;
+    benchElapsedMs: number;
+  } | null>(null);
+
   const [browserSupportsFaceDetector] = useState(() => {
     try {
       const win = window as unknown as { FaceDetector?: unknown };
@@ -303,14 +320,24 @@ export function EditorPage() {
     return () => {
       exportedUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
       analysisAbortRef.current?.abort();
+      ffmpegService.cancelBenchmark();
       setIsProcessing(false);
     };
   }, [setIsProcessing]);
 
   // Prevent ad loading/refreshing while any heavy local processing is running
   useEffect(() => {
-    setIsProcessing(isExporting || isAnalyzing || isAutoClipping || isGeneratingCaptions);
-  }, [isExporting, isAnalyzing, isAutoClipping, isGeneratingCaptions, setIsProcessing]);
+    setIsProcessing(
+      isExporting || isAnalyzing || isAutoClipping || isGeneratingCaptions || isBenchmarking
+    );
+  }, [
+    isExporting,
+    isAnalyzing,
+    isAutoClipping,
+    isGeneratingCaptions,
+    isBenchmarking,
+    setIsProcessing,
+  ]);
 
   // Pick up watermark sent from /watermark-maker
   useEffect(() => {
@@ -392,9 +419,163 @@ export function EditorPage() {
     : 0;
 
   const showZoomPhoneWarning = useMemo(
-    () => shouldWarnZoomSlowOnPhones({ clipDurationSec: activeClipDuration, settings }),
-    [activeClipDuration, settings]
+    () =>
+      shouldWarnZoomSlowOnPhones({
+        clipDurationSec: activeClipDuration,
+        settings,
+        mode: processingMode,
+      }),
+    [activeClipDuration, settings, processingMode]
   );
+
+  // Preselect Fast (720x1280) when clip > 20s or device is mobile/low-memory (unless user explicitly picked a preset)
+  useEffect(() => {
+    if (!videoFile || hasManualQualityChoiceRef.current) return;
+    if (appliedLookSummary?.templateId === 'quick-cut') return;
+    const preferredQuality = getDefaultExportQuality({
+      clipDurationSec: activeClipDuration,
+      isMobileOrLowMemory: isLowMemoryOrMobileDevice(),
+    });
+    setSettings((prev) =>
+      prev.quality === preferredQuality ? prev : { ...prev, quality: preferredQuality }
+    );
+  }, [videoFile, activeClipDuration, appliedLookSummary?.templateId]);
+
+  const benchmarkFilterKey = useMemo(() => {
+    if (!videoFile || !activeSegment || processingMode !== 're-encode') return '';
+    return JSON.stringify({
+      file: `${videoFile.name}:${videoFile.size}:${videoFile.lastModified}`,
+      startTime: Number(activeSegment.startTime.toFixed(2)),
+      benchDur: Number(Math.min(2, activeClipDuration).toFixed(2)),
+      settings,
+      hasText: textOverlay.enabled && textOverlay.text.trim().length > 0,
+      textPos: textOverlay.position,
+      textStart: textOverlay.startTime,
+      textEnd: textOverlay.endTime,
+      hasLogo: logoOverlay.enabled && logoOverlay.dataUrl.length > 0,
+      hasCaptions: hasCaptionsActive,
+      capPreset: captionConfig.preset,
+      capStyleMode: captionConfig.styleMode,
+      cropLen: analysisResult?.cropPath.length ?? 0,
+      peaksLen: analysisResult?.peakTimes.length ?? 0,
+      hasAudio,
+    });
+  }, [
+    videoFile,
+    activeSegment,
+    activeClipDuration,
+    processingMode,
+    settings,
+    textOverlay,
+    logoOverlay,
+    hasCaptionsActive,
+    captionConfig.preset,
+    captionConfig.styleMode,
+    analysisResult?.cropPath.length,
+    analysisResult?.peakTimes.length,
+    hasAudio,
+  ]);
+
+  useEffect(() => {
+    if (!benchmarkFilterKey || !videoFile || !activeSegment || processingMode !== 're-encode') {
+      ffmpegService.cancelBenchmark();
+      setIsBenchmarking(false);
+      setDeviceEstimate(null);
+      return;
+    }
+
+    if (isExporting || isAnalyzing || isAutoClipping || isGeneratingCaptions) {
+      return;
+    }
+
+    const cached = lastBenchSampleRef.current;
+    if (cached && cached.filterKey === benchmarkFilterKey) {
+      setIsBenchmarking(false);
+      setDeviceEstimate(
+        computeDeviceExportEstimate({
+          benchDurationSec: cached.benchDurationSec,
+          benchElapsedMs: cached.benchElapsedMs,
+          clipDurationSec: activeClipDuration,
+        })
+      );
+      return;
+    }
+
+    setDeviceEstimate(null);
+    const seq = ++benchmarkSeqRef.current;
+    const timer = window.setTimeout(() => {
+      if (seq !== benchmarkSeqRef.current) return;
+      setIsBenchmarking(true);
+      void ffmpegService
+        .benchmarkReencode({
+          file: videoFile,
+          segment: activeSegment,
+          settings,
+          textOverlay,
+          logoOverlay,
+          captions:
+            captionConfig.enabled && captionLines.length > 0
+              ? {
+                  config: captionConfig,
+                  lines: captionLines,
+                  resolvedStyleMap: resolvedCaptionStyleMap,
+                }
+              : undefined,
+          cropPath: analysisResult?.cropPath,
+          peakTimes: analysisResult?.peakTimes,
+          hasAudio,
+        })
+        .then((res) => {
+          if (seq !== benchmarkSeqRef.current) return;
+          if (!res) {
+            setDeviceEstimate(null);
+            return;
+          }
+          lastBenchSampleRef.current = {
+            filterKey: benchmarkFilterKey,
+            benchDurationSec: res.benchDurationSec,
+            benchElapsedMs: res.benchElapsedMs,
+          };
+          setDeviceEstimate(computeDeviceExportEstimate(res));
+        })
+        .catch(() => {
+          if (seq === benchmarkSeqRef.current) {
+            setDeviceEstimate(null);
+          }
+        })
+        .finally(() => {
+          if (seq === benchmarkSeqRef.current) {
+            setIsBenchmarking(false);
+          }
+        });
+    }, 500);
+
+    return () => {
+      window.clearTimeout(timer);
+      benchmarkSeqRef.current += 1;
+      ffmpegService.cancelBenchmark();
+      setIsBenchmarking(false);
+    };
+  }, [
+    benchmarkFilterKey,
+    videoFile,
+    activeSegment,
+    activeClipDuration,
+    processingMode,
+    isExporting,
+    isAnalyzing,
+    isAutoClipping,
+    isGeneratingCaptions,
+    settings,
+    textOverlay,
+    logoOverlay,
+    captionConfig,
+    captionLines,
+    resolvedCaptionStyleMap,
+    analysisResult?.cropPath,
+    analysisResult?.peakTimes,
+    hasAudio,
+  ]);
 
   const platformDurationWarning = useMemo(() => {
     if (!activePlatform || !activeSegment) return null;
@@ -440,6 +621,16 @@ export function EditorPage() {
       startTime: 0,
       endTime: prev.hookFade ? Math.min(3, initialEnd) : initialEnd,
     }));
+
+    if (!hasManualQualityChoiceRef.current && appliedLookSummary?.templateId !== 'quick-cut') {
+      const preferredQuality = getDefaultExportQuality({
+        clipDurationSec: initialEnd,
+        isMobileOrLowMemory: isLowMemoryOrMobileDevice(),
+      });
+      setSettings((prev) =>
+        prev.quality === preferredQuality ? prev : { ...prev, quality: preferredQuality }
+      );
+    }
   };
 
   const handleTimeUpdate = () => {
@@ -655,6 +846,9 @@ export function EditorPage() {
       setUploadError(check.error || 'Unsupported file.');
       return;
     }
+    hasManualQualityChoiceRef.current = false;
+    lastBenchSampleRef.current = null;
+    setDeviceEstimate(null);
     setUploadError(null);
     setCodecError(null);
     setExportError(null);
@@ -669,6 +863,9 @@ export function EditorPage() {
     const activeTpl = appliedLookSummary ? getTemplateById(appliedLookSummary.templateId) : null;
     const targetScene = sceneId ?? activeTpl?.sampleScene ?? sampleFallback.sceneId ?? 'night-city';
 
+    hasManualQualityChoiceRef.current = false;
+    lastBenchSampleRef.current = null;
+    setDeviceEstimate(null);
     setUploadError(null);
     setTemplateLoadError(null);
     setGeneratingSample(true);
@@ -1270,6 +1467,7 @@ export function EditorPage() {
   };
 
   const applyPlatformPreset = (preset: PlatformPreset) => {
+    hasManualQualityChoiceRef.current = true;
     setActivePlatform(preset);
     const hasSmartAnalysis = Boolean(analysisResult?.cropPath.length);
     setSettings((prev) => ({
@@ -1340,6 +1538,9 @@ export function EditorPage() {
     options?: { bundleZip?: boolean; sequentialDownload?: boolean }
   ) => {
     if (!videoFile || isExporting || targetSegments.length === 0) return;
+    benchmarkSeqRef.current += 1;
+    ffmpegService.cancelBenchmark();
+    setIsBenchmarking(false);
     const runId = ++activeExportRunIdRef.current;
     setIsExporting(true);
     setExportError(null);
@@ -2965,25 +3166,50 @@ export function EditorPage() {
                 }`}
               >
                 {processingMode === 'fast-copy'
-                  ? 'Fast Mode (-c copy)'
+                  ? 'Fast Copy (-c copy)'
                   : 'Re-encode (H.264 + AAC)'}
               </span>
             </div>
 
-            <p className="text-xs text-[#9aa7b8] leading-relaxed">
-              {processingMode === 'fast-copy'
-                ? 'Original framing with no overlays, captions, zoom, or speed edits: streams copy directly in seconds.'
-                : 'Framing, captions, hook title, zoom, logo, speed, quality, or GIF format active: re-encoding locally in one single-pass filtergraph.'}
-            </p>
+            {processingMode === 'fast-copy' ? (
+              <div
+                data-testid="fast-copy-notice"
+                className="rounded border border-[#2ea043]/50 bg-[#2ea043]/10 px-3 py-2 text-xs text-[#eef2f6]"
+              >
+                {FAST_COPY_INSTANT_NOTE}
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <p className="text-xs text-[#9aa7b8] leading-relaxed">
+                  Framing, captions, hook title, zoom, logo, speed, quality, or GIF format active:
+                  re-encoding locally in one single-pass filtergraph.{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const quickTpl = getTemplateById('quick-cut');
+                      if (quickTpl) applyLookTemplate(quickTpl);
+                    }}
+                    className="text-[#e59a24] hover:underline font-medium cursor-pointer"
+                  >
+                    Switch to Quick Cut (Fast Copy)
+                  </button>
+                </p>
 
-            {processingMode === 're-encode' && activeClipDuration > 45 && (
-              <div className="rounded border border-[#e59a24]/50 bg-[#e59a24]/10 px-3 py-2 text-[11px] text-[#eef2f6] flex items-start gap-2">
-                <AlertTriangle className="w-3.5 h-3.5 text-[#e59a24] shrink-0 mt-0.5" />
-                <span>
-                  Single-threaded WebAssembly re-encoding on a {activeClipDuration.toFixed(0)}s clip
-                  may take 1–3+ minutes depending on resolution and filters. Keep this tab open or
-                  use Small file (720p) for faster exports.
-                </span>
+                {deviceEstimate ? (
+                  <div
+                    data-testid="export-device-estimate"
+                    className="text-xs font-medium text-[#eef2f6]"
+                  >
+                    {deviceEstimate.label}
+                  </div>
+                ) : isBenchmarking ? (
+                  <div
+                    data-testid="export-estimate-measuring"
+                    className="text-[11px] text-[#9aa7b8]"
+                  >
+                    Testing ~2s sample on this device...
+                  </div>
+                ) : null}
               </div>
             )}
 
@@ -3013,11 +3239,16 @@ export function EditorPage() {
                   id="exp-quality"
                   disabled={settings.format === 'gif'}
                   value={settings.quality}
-                  onChange={(e) =>
-                    setSettings((prev) => ({ ...prev, quality: e.target.value as ExportQuality }))
-                  }
+                  onChange={(e) => {
+                    hasManualQualityChoiceRef.current = true;
+                    setSettings((prev) => ({
+                      ...prev,
+                      quality: e.target.value as ExportQuality,
+                    }));
+                  }}
                   className="w-full rounded border border-[#2a3544] bg-[#0e1217] px-2.5 py-2 text-xs text-[#eef2f6] disabled:opacity-50"
                 >
+                  <option value="fast-720p">Fast (720x1280)</option>
                   <option value="shorts">Shorts / TikTok / Reels (1080×1920)</option>
                   <option value="balanced">Balanced (CRF 23)</option>
                   <option value="small">Small file (CRF 28 · 720p)</option>

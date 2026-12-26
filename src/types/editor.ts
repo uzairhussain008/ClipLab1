@@ -9,7 +9,7 @@ export type ReframeMode =
   | 'blur-bg'
   | 'split-layout';
 
-export type ExportQuality = 'shorts' | 'balanced' | 'small';
+export type ExportQuality = 'shorts' | 'fast-720p' | 'balanced' | 'small';
 
 export type ExportFormat = 'mp4' | 'gif';
 

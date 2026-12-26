@@ -42,7 +42,7 @@ export function getTargetDimensions(
   quality: ExportQuality
 ): { width: number; height: number } {
   const preset = ASPECT_PRESETS.find((p) => p.id === aspect) ?? ASPECT_PRESETS[0];
-  const scaleFactor = quality === 'small' ? 2 / 3 : 1;
+  const scaleFactor = quality === 'small' || quality === 'fast-720p' ? 2 / 3 : 1;
   const makeEven = (n: number) => Math.max(2, Math.round(n / 2) * 2);
   return {
     width: makeEven(preset.width * scaleFactor),
@@ -383,7 +383,7 @@ export function buildFfmpegArgs(input: BuildFfmpegArgsInput): {
     const speedAdjStart = Number((relStart / settings.speed).toFixed(2));
     const speedAdjEnd = Number((relEnd / settings.speed).toFixed(2));
     const yExpr = textOverlay.position === 'top' ? 'h*0.09' : 'h-th-h*0.11';
-    const fontScale = settings.quality === 'small' ? 0.67 : 1;
+    const fontScale = settings.quality === 'small' || settings.quality === 'fast-720p' ? 0.67 : 1;
     const fontSizePx = Math.max(16, Math.round(textOverlay.fontSize * fontScale));
     const borderPx = Math.max(0, Math.round(textOverlay.outlineWidth * fontScale));
 
@@ -407,7 +407,7 @@ export function buildFfmpegArgs(input: BuildFfmpegArgsInput): {
     } else {
       // Static drawtext fallback per wrapped row (ASS animations, tilt, glow, and word colors unavailable)
       const cfg = captions.config;
-      const fontScale = settings.quality === 'small' ? 0.67 : 1;
+      const fontScale = settings.quality === 'small' || settings.quality === 'fast-720p' ? 0.67 : 1;
       const maxChars = getMaxCharsPerRow(cfg.fontSize, settings.aspect, cfg.showSafeZoneGuide);
 
       let capIdx = 0;

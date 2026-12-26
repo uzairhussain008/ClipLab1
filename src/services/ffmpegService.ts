@@ -30,6 +30,10 @@ class FfmpegService {
   private loadingPromise: Promise<FFmpeg> | null = null;
   private cancelled = false;
   private fontCache = new Map<OverlayFontId, Uint8Array>();
+  private currentTask: 'none' | 'benchmark' | 'export' | 'audio' = 'none';
+  private benchmarkAborted = false;
+  private benchmarkExecActive = false;
+  private benchmarkPromise: Promise<unknown> | null = null;
 
   isLoaded(): boolean {
     return Boolean(this.instance?.loaded);
@@ -73,6 +77,7 @@ class FfmpegService {
 
   cancel(): void {
     this.cancelled = true;
+    this.benchmarkAborted = true;
     if (this.instance) {
       try {
         this.instance.terminate();
@@ -82,6 +87,23 @@ class FfmpegService {
       this.instance = null;
     }
     this.loadingPromise = null;
+    this.currentTask = 'none';
+    this.benchmarkExecActive = false;
+  }
+
+  cancelBenchmark(): void {
+    this.benchmarkAborted = true;
+    if (this.currentTask === 'benchmark' && this.benchmarkExecActive && this.instance) {
+      try {
+        this.instance.terminate();
+      } catch {
+        // ignore termination error
+      }
+      this.instance = null;
+      this.loadingPromise = null;
+      this.currentTask = 'none';
+      this.benchmarkExecActive = false;
+    }
   }
 
   private async fetchFontBytes(fontId: OverlayFontId): Promise<Uint8Array> {
@@ -128,7 +150,12 @@ class FfmpegService {
     sampleRate: number;
     onStatus?: (msg: string) => void;
   }): Promise<Float32Array | null> {
+    this.cancelBenchmark();
+    if (this.benchmarkPromise) {
+      await this.benchmarkPromise.catch(() => {});
+    }
     this.cancelled = false;
+    this.currentTask = 'audio';
     const { file, startTime, endTime, sampleRate, onStatus } = params;
     const duration = Math.max(0.2, endTime - startTime);
 
@@ -203,6 +230,9 @@ class FfmpegService {
       throw err;
     } finally {
       ffmpeg.off('log', onLog);
+      if (this.currentTask === 'audio') {
+        this.currentTask = 'none';
+      }
       if (this.instance?.loaded) {
         for (const tempFile of [inputFileName, pcmFileName]) {
           try {
@@ -211,6 +241,258 @@ class FfmpegService {
             // ignore
           }
         }
+      }
+    }
+  }
+
+  /**
+   * Benchmarks a short (~2s) re-encode sample in the same ffmpeg.wasm worker using the
+   * user's exact settings. Returns null cleanly if skipped, cancelled, or unsupported.
+   */
+  async benchmarkReencode(params: {
+    file: File;
+    segment: ClipSegment;
+    settings: ExportSettings;
+    textOverlay: TextOverlayConfig;
+    logoOverlay: LogoOverlayConfig;
+    captions?: {
+      config: CaptionConfig;
+      lines: CaptionLine[];
+      resolvedStyleMap?: Record<string, CaptionStylePresetId>;
+    };
+    cropPath?: CropKeyframe[];
+    peakTimes?: number[];
+    hasAudio: boolean;
+  }): Promise<{ benchDurationSec: number; benchElapsedMs: number; clipDurationSec: number } | null> {
+    if (this.currentTask !== 'none') {
+      return null;
+    }
+
+    const run = async (): Promise<{
+      benchDurationSec: number;
+      benchElapsedMs: number;
+      clipDurationSec: number;
+    } | null> => {
+      const {
+        file,
+        segment,
+        settings,
+        textOverlay,
+        logoOverlay,
+        captions,
+        cropPath = [],
+        peakTimes = [],
+        hasAudio,
+      } = params;
+
+      const clipDurationSec = Math.max(0.2, segment.endTime - segment.startTime);
+      const benchDurationSec = Math.min(2, clipDurationSec);
+      const benchSegment: ClipSegment = {
+        ...segment,
+        endTime: Number((segment.startTime + benchDurationSec).toFixed(3)),
+      };
+
+      const hasCaptions = Boolean(
+        captions?.config.enabled && captions.lines.length > 0 && settings.format !== 'gif'
+      );
+
+      const extMatch = file.name.toLowerCase().match(/\.(mp4|mov|webm)$/);
+      const inputExt = extMatch ? extMatch[1] : 'mp4';
+      const inputFileName = `bench_in.${inputExt}`;
+      const outputExt = settings.format === 'gif' ? 'gif' : 'mp4';
+      const outputFileName = `bench_out.${outputExt}`;
+      const logoFileName = 'bench_logo.png';
+      const assFileName = 'bench_captions.ass';
+
+      const previewArgs = buildFfmpegArgs({
+        inputFileName,
+        outputFileName,
+        segment: benchSegment,
+        settings,
+        textOverlay,
+        logoOverlay,
+        captions:
+          hasCaptions && captions
+            ? {
+                config: captions.config,
+                lines: captions.lines,
+                resolvedStyleMap: captions.resolvedStyleMap,
+              }
+            : undefined,
+        cropPath,
+        peakTimes,
+        hasAudio,
+      });
+
+      if (previewArgs.mode !== 're-encode') {
+        return null;
+      }
+
+      this.benchmarkAborted = false;
+      this.currentTask = 'benchmark';
+      this.benchmarkExecActive = false;
+
+      let ffmpeg: FFmpeg | null = null;
+      const logs: string[] = [];
+      const onLog = ({ message }: { message: string }) => {
+        logs.push(message);
+        if (logs.length > 60) logs.shift();
+      };
+
+      try {
+        ffmpeg = await this.ensureLoaded();
+        if (this.benchmarkAborted || this.currentTask !== 'benchmark') return null;
+
+        ffmpeg.on('log', onLog);
+
+        const { fetchFile } = await import('@ffmpeg/util');
+        const fileBytes = await fetchFile(file);
+        if (this.benchmarkAborted || this.currentTask !== 'benchmark') return null;
+
+        await ffmpeg.writeFile(inputFileName, fileBytes);
+        if (this.benchmarkAborted || this.currentTask !== 'benchmark') return null;
+
+        const needsTextFont =
+          textOverlay.enabled && textOverlay.text.trim().length > 0 && settings.format !== 'gif';
+
+        if (needsTextFont || hasCaptions) {
+          try {
+            await ffmpeg.createDir('/fonts');
+          } catch {
+            // directory already exists
+          }
+          if (needsTextFont) {
+            const hookFontBytes = await this.fetchFontBytes(textOverlay.font);
+            await ffmpeg.writeFile('/fonts/caption.ttf', hookFontBytes.slice());
+          }
+          if (hasCaptions && captions) {
+            const neededFontIds = new Set<OverlayFontId>([captions.config.font]);
+            const defPresetMeta = CAPTION_PRESET_DEFAULTS[captions.config.preset];
+            if (defPresetMeta) neededFontIds.add(defPresetMeta.font);
+            for (const line of captions.lines) {
+              const pId =
+                line.styleOverride ??
+                captions.resolvedStyleMap?.[line.id] ??
+                captions.config.preset;
+              const pMeta = CAPTION_PRESET_DEFAULTS[pId];
+              if (pMeta) neededFontIds.add(pMeta.font);
+            }
+            let primaryCapBytes: Uint8Array | null = null;
+            for (const fid of neededFontIds) {
+              const fontMeta = BUNDLED_FONTS[fid];
+              if (!fontMeta) continue;
+              const bytes = await this.fetchFontBytes(fid);
+              await ffmpeg.writeFile(`/fonts/${fontMeta.assFamily}.ttf`, bytes.slice());
+              if (fid === captions.config.font || !primaryCapBytes) {
+                primaryCapBytes = bytes;
+              }
+            }
+            if (!needsTextFont && primaryCapBytes) {
+              await ffmpeg.writeFile('/fonts/caption.ttf', primaryCapBytes.slice());
+            }
+            const { width: targetW, height: targetH } = getTargetDimensions(
+              settings.aspect,
+              settings.quality
+            );
+            const assContent = buildAssSubtitles(
+              captions.lines,
+              captions.config,
+              benchSegment.startTime,
+              benchSegment.endTime,
+              settings.speed,
+              targetW,
+              targetH,
+              captions.resolvedStyleMap
+            );
+            await ffmpeg.writeFile(assFileName, new TextEncoder().encode(assContent));
+          }
+        }
+
+        if (logoOverlay.enabled && logoOverlay.dataUrl && settings.format !== 'gif') {
+          await ffmpeg.writeFile(logoFileName, this.dataUrlToBytes(logoOverlay.dataUrl));
+        }
+
+        if (this.benchmarkAborted || this.currentTask !== 'benchmark') return null;
+
+        const runSample = async (assumeAudio: boolean) => {
+          const { args } = buildFfmpegArgs({
+            inputFileName,
+            outputFileName,
+            segment: benchSegment,
+            settings,
+            textOverlay,
+            logoOverlay,
+            captions:
+              hasCaptions && captions
+                ? {
+                    config: captions.config,
+                    lines: captions.lines,
+                    resolvedStyleMap: captions.resolvedStyleMap,
+                    assVirtualPath: assFileName,
+                  }
+                : undefined,
+            cropPath,
+            peakTimes,
+            hasAudio: assumeAudio,
+            fontVirtualPath: '/fonts/caption.ttf',
+            logoVirtualPath: logoFileName,
+          });
+          const t0 = performance.now();
+          this.benchmarkExecActive = true;
+          const code = await ffmpeg!.exec(args);
+          this.benchmarkExecActive = false;
+          return { code, elapsedMs: performance.now() - t0 };
+        };
+
+        let sample = await runSample(hasAudio);
+        if (this.benchmarkAborted) return null;
+
+        if (sample.code !== 0 && hasAudio) {
+          const joined = logs.join('\n').toLowerCase();
+          if (joined.includes('matches no streams') || joined.includes('stream specifier')) {
+            logs.length = 0;
+            sample = await runSample(false);
+          }
+        }
+
+        if (this.benchmarkAborted || sample.code !== 0 || sample.elapsedMs <= 0) {
+          return null;
+        }
+
+        return {
+          benchDurationSec,
+          benchElapsedMs: sample.elapsedMs,
+          clipDurationSec,
+        };
+      } catch {
+        return null;
+      } finally {
+        this.benchmarkExecActive = false;
+        if (ffmpeg) {
+          ffmpeg.off('log', onLog);
+        }
+        if (this.currentTask === 'benchmark') {
+          this.currentTask = 'none';
+        }
+        if (this.instance?.loaded) {
+          for (const tempFile of [inputFileName, outputFileName, logoFileName, assFileName]) {
+            try {
+              await this.instance.deleteFile(tempFile);
+            } catch {
+              // ignore
+            }
+          }
+        }
+      }
+    };
+
+    const p = run();
+    this.benchmarkPromise = p;
+    try {
+      return await p;
+    } finally {
+      if (this.benchmarkPromise === p) {
+        this.benchmarkPromise = null;
       }
     }
   }
@@ -231,7 +513,12 @@ class FfmpegService {
     hasAudio: boolean;
     onProgress: (info: ExportProgressInfo) => void;
   }): Promise<{ blob: Blob; extension: 'mp4' | 'webm' | 'gif'; usedDrawtextFallback?: boolean }> {
+    this.cancelBenchmark();
+    if (this.benchmarkPromise) {
+      await this.benchmarkPromise.catch(() => {});
+    }
     this.cancelled = false;
+    this.currentTask = 'export';
     const {
       file,
       segment,
@@ -499,6 +786,9 @@ class FfmpegService {
     } finally {
       ffmpeg.off('log', onLog);
       ffmpeg.off('progress', onFfmpegProgress);
+      if (this.currentTask === 'export') {
+        this.currentTask = 'none';
+      }
       if (this.instance?.loaded) {
         for (const tempFile of [inputFileName, outputFileName, logoFileName, assFileName]) {
           try {

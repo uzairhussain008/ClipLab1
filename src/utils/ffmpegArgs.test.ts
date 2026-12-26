@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFfmpegArgs, getProcessingMode, escapeDrawtext } from './ffmpegArgs';
+import { buildFfmpegArgs, getProcessingMode, getTargetDimensions, escapeDrawtext } from './ffmpegArgs';
 import type { ExportSettings, LogoOverlayConfig, TextOverlayConfig, ClipSegment } from '../types/editor';
 
 const baseSegment: ClipSegment = {
@@ -256,4 +256,44 @@ test('builds split-layout gameplay + facecam vstack graph', () => {
 
 test('escapeDrawtext escapes colons, quotes, and percent signs', () => {
   assert.equal(escapeDrawtext("50% win: Let's go"), "50\\% win\\: Let\\'s go");
+});
+
+test('fast-720p uses 720x1280 output for 9:16 with CRF 23 veryfast AAC and preserves fast-copy when unedited', () => {
+  assert.deepEqual(getTargetDimensions('9:16', 'fast-720p'), { width: 720, height: 1280 });
+  assert.deepEqual(getTargetDimensions('9:16', 'shorts'), { width: 1080, height: 1920 });
+
+  // Fast-720p with 9:16 Action Follow settings re-encodes at 720x1280 using libx264 veryfast CRF 23 + AAC
+  const reencodeArgs = buildFfmpegArgs({
+    inputFileName: 'input.mp4',
+    outputFileName: 'out.mp4',
+    segment: baseSegment,
+    settings: {
+      ...baseSettings,
+      aspect: '9:16',
+      keepOriginalFraming: false,
+      reframeMode: 'smart-follow',
+      zoom: { punchZoom: 1.15, slowZoom: false, pulseOnPeaks: true },
+      quality: 'fast-720p',
+    },
+    textOverlay: disabledText,
+    logoOverlay: disabledLogo,
+    cropPath: [
+      { time: 2, cropX: 0.3, cropY: 0.5 },
+      { time: 4, cropX: 0.7, cropY: 0.5 },
+    ],
+    peakTimes: [5.5],
+  });
+  assert.equal(reencodeArgs.mode, 're-encode');
+  const graph = reencodeArgs.args[reencodeArgs.args.indexOf('-filter_complex') + 1];
+  assert.match(graph, /crop=720:1280/);
+  assert.equal(reencodeArgs.args[reencodeArgs.args.indexOf('-c:v') + 1], 'libx264');
+  assert.equal(reencodeArgs.args[reencodeArgs.args.indexOf('-preset') + 1], 'veryfast');
+  assert.equal(reencodeArgs.args[reencodeArgs.args.indexOf('-crf') + 1], '23');
+  assert.equal(reencodeArgs.args[reencodeArgs.args.indexOf('-c:a') + 1], 'aac');
+
+  // Original framing with fast-720p selected and no edits stays fast-copy (-c copy)
+  assert.equal(
+    getProcessingMode({ ...baseSettings, quality: 'fast-720p' }, disabledText, disabledLogo, false),
+    'fast-copy'
+  );
 });
