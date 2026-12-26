@@ -49,10 +49,17 @@ export async function generateSampleClipFile(
   let hasLiveAudioTrack = false;
 
   try {
+    const nav = typeof navigator !== 'undefined'
+      ? (navigator as Navigator & { userActivation?: { hasBeenActive?: boolean; isActive?: boolean } })
+      : null;
+    const hasUserActivation = nav?.userActivation
+      ? Boolean(nav.userActivation.hasBeenActive || nav.userActivation.isActive)
+      : true;
+
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (AudioCtx) {
+    if (AudioCtx && hasUserActivation) {
       audioCtx = new AudioCtx();
       if (audioCtx.state === 'suspended') {
         await Promise.race([
@@ -201,6 +208,13 @@ export async function generateSampleClipFile(
   signal?.removeEventListener('abort', onAbort);
   if (signal?.aborted) {
     throw new Error('Sample generation cancelled.');
+  }
+  if (recorder.state === 'recording') {
+    try {
+      recorder.requestData?.();
+    } catch {
+      // Ignore browsers that throw on explicit requestData before stop
+    }
   }
   if (recorder.state !== 'inactive') {
     recorder.stop();

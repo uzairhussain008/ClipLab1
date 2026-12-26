@@ -217,8 +217,9 @@ test('all 4 templates produce valid FFmpeg arguments matching their processing g
   });
   assert.equal(actionArgs.mode, 're-encode');
   const actionFilter = actionArgs.args[actionArgs.args.indexOf('-filter_complex') + 1];
-  assert.match(actionFilter, /crop=/);
-  assert.match(actionFilter, /zoompan=.*1\.15/);
+  assert.match(actionFilter, /fps=24,crop=/);
+  assert.equal(/zoompan/.test(actionFilter), false);
+  assert.match(actionFilter, /scale=w='trunc\(1080\*\(min\(1\.5,1\.150\+.*eval=frame:flags=fast_bilinear,crop=1080:1920/);
   assert.match(actionFilter, /drawtext=.*Wait for it\.\.\./);
   assert.match(actionFilter, /ass=filename='captions\.ass'/);
 

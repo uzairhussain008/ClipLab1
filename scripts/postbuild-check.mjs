@@ -161,12 +161,24 @@ function checkPreRenderedHtml() {
     }
 
     const jsonLdMatches = html.matchAll(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g);
+    const jsonLdTypes = new Set();
     for (const match of jsonLdMatches) {
       try {
-        JSON.parse(match[1]);
+        const parsed = JSON.parse(match[1]);
+        if (parsed && typeof parsed['@type'] === 'string') {
+          jsonLdTypes.add(parsed['@type']);
+        }
       } catch {
         console.error(`[seo-audit] Invalid JSON-LD block in ${file.relPath}`);
         errors++;
+      }
+    }
+    if (file.relPath === 'guides/index.html' || file.relPath === 'templates/index.html') {
+      for (const reqType of ['BreadcrumbList', 'CollectionPage', 'ItemList']) {
+        if (!jsonLdTypes.has(reqType)) {
+          console.error(`[seo-audit] Missing ${reqType} JSON-LD in ${file.relPath}`);
+          errors++;
+        }
       }
     }
 

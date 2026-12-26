@@ -9,6 +9,7 @@ import {
   Type,
   X,
 } from 'lucide-react';
+import type { ExportProgressInfo } from '../services/ffmpegService';
 import type { ClipSegment, SmartMomentCandidate } from '../types/editor';
 import { clampTime, formatTimecode, MIN_CLIP_DURATION, normalizeTrimRange } from '../utils/timecode';
 
@@ -20,7 +21,7 @@ interface AutoClipReviewModalProps {
   hookSuggestionsBySegmentId: Record<string, string>;
   hasCaptions: boolean;
   isExporting: boolean;
-  exportProgress: { percent: number; message: string } | null;
+  exportProgress: ExportProgressInfo | null;
   exportError: string | null;
   exportStatusNote: string | null;
   onClose: () => void;
@@ -256,11 +257,28 @@ export function AutoClipReviewModal({
 
           {isExporting && exportProgress && (
             <div className="rounded border border-[#39475a] bg-[#0e1217] p-3 space-y-2">
-              <div className="flex items-center justify-between text-xs">
+              <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="text-[#eef2f6]">{exportProgress.message}</span>
-                <span className="font-mono-num text-[#e59a24]">{exportProgress.percent}%</span>
+                <span className="font-mono-num text-[#e59a24] shrink-0">
+                  {exportProgress.percent}%
+                </span>
               </div>
-              <div className="h-2 rounded-full bg-[#1c242e] overflow-hidden">
+              {exportProgress.etaLabel && (
+                <div
+                  data-testid="review-export-eta"
+                  className="text-[11px] font-mono-num text-[#9aa7b8]"
+                >
+                  {exportProgress.etaLabel}
+                </div>
+              )}
+              <div
+                role="progressbar"
+                aria-label="Export progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={exportProgress.percent}
+                className="h-2 rounded-full bg-[#1c242e] overflow-hidden"
+              >
                 <div
                   style={{ width: `${exportProgress.percent}%` }}
                   className="h-full bg-[#e59a24] transition-all duration-150"

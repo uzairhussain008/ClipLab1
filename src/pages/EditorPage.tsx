@@ -73,7 +73,16 @@ import { VideoPreview } from '../components/VideoPreview';
 import { CAPTION_PRESET_DEFAULTS, groupWordsIntoLines } from '../utils/captions';
 import { resolveCaptionMixDecisions } from '../utils/captionStyleMix';
 import { formatFileSize, isLowMemoryOrMobileDevice, validateVideoFile } from '../utils/deviceCheck';
+import { shouldWarnZoomSlowOnPhones, ZOOM_PHONE_SPEED_WARNING } from '../utils/exportProgress';
 import { getProcessingMode } from '../utils/ffmpegArgs';
+import {
+  canAttemptAutoSampleOnLoad,
+  createInitialSampleFallbackState,
+  isSampleFilePlayable,
+  resolveSampleAutoSkipState,
+  resolveSampleFailureState,
+  type SampleClipFallbackState,
+} from '../utils/sampleFallback';
 import { buildSampleDemoCaptionLines, type SampleSceneId } from '../utils/sampleScenes';
 import { generateSampleClipFile } from '../utils/sampleVideo';
 import { enrichMomentsWithSpeechAndHooks, parseBoostKeywords } from '../utils/smartAnalysis';
@@ -258,6 +267,9 @@ export function EditorPage() {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [codecError, setCodecError] = useState<string | null>(null);
   const [generatingSample, setGeneratingSample] = useState(false);
+  const [sampleFallback, setSampleFallback] = useState<SampleClipFallbackState>(() =>
+    createInitialSampleFallbackState()
+  );
 
   const [searchParams] = useSearchParams();
   const lastHandledTemplateParamRef = useRef<string | null>(null);
@@ -378,6 +390,11 @@ export function EditorPage() {
   const activeClipDuration = activeSegment
     ? Math.max(0, activeSegment.endTime - activeSegment.startTime)
     : 0;
+
+  const showZoomPhoneWarning = useMemo(
+    () => shouldWarnZoomSlowOnPhones({ clipDurationSec: activeClipDuration, settings }),
+    [activeClipDuration, settings]
+  );
 
   const platformDurationWarning = useMemo(() => {
     if (!activePlatform || !activeSegment) return null;
@@ -643,21 +660,46 @@ export function EditorPage() {
     setExportError(null);
     setExportStatusNote(null);
     setIsGeneratedSample(false);
+    setSampleFallback(createInitialSampleFallbackState());
     resetSmartAndCaptionState();
     setSourceVideo(file, check.warnings);
   };
 
-  const handleLoadSample = async (sceneId: SampleSceneId = 'night-city') => {
+  const handleLoadSample = async (sceneId?: SampleSceneId) => {
+    const activeTpl = appliedLookSummary ? getTemplateById(appliedLookSummary.templateId) : null;
+    const targetScene = sceneId ?? activeTpl?.sampleScene ?? sampleFallback.sceneId ?? 'night-city';
+
     setUploadError(null);
+    setTemplateLoadError(null);
     setGeneratingSample(true);
-    resetSmartAndCaptionState();
+    setSampleFallback((prev) => ({
+      ...prev,
+      status: 'generating',
+      sceneId: targetScene,
+      userMessage: null,
+    }));
+
     try {
-      const file = await generateSampleClipFile(sceneId);
+      const file = await generateSampleClipFile(targetScene);
+      if (!isSampleFilePlayable(file)) {
+        throw new Error('empty');
+      }
+      resetSmartAndCaptionState();
       setIsGeneratedSample(true);
       setSourceVideo(file, []);
+      if (activeTpl?.includesSampleCaptions) {
+        setCaptionLines(buildSampleDemoCaptionLines());
+      }
+      setSampleFallback({
+        status: 'ready',
+        sceneId: targetScene,
+        reason: 'none',
+        attemptCount: 0,
+        userMessage: null,
+      });
     } catch (err) {
-      setUploadError(
-        err instanceof Error ? err.message : 'Unable to generate a sample clip in this browser.'
+      setSampleFallback((prev) =>
+        resolveSampleFailureState(prev, err, targetScene, activeTpl?.name ?? null)
       );
     } finally {
       setGeneratingSample(false);
@@ -669,7 +711,7 @@ export function EditorPage() {
   const setSourceVideoRef = useRef(setSourceVideo);
   setSourceVideoRef.current = setSourceVideo;
 
-  // Load sample clip and apply template when arriving via /editor?template=<id>
+  // Load template settings immediately and auto-generate sample when permitted when arriving via /editor?template=<id>
   useEffect(() => {
     const templateParam = searchParams.get('template');
     if (!templateParam) {
@@ -687,26 +729,69 @@ export function EditorPage() {
       return;
     }
 
+    setTemplateLoadError(null);
+    setUploadError(null);
+    setSelectedLookId(tpl.id);
+    resetSmartAndCaptionState();
+    applyLookTemplateRef.current(tpl, { fromSampleLoader: true });
+
+    const nav =
+      typeof navigator !== 'undefined'
+        ? (navigator as Navigator & {
+            userActivation?: { hasBeenActive?: boolean; isActive?: boolean };
+          })
+        : null;
+    const hasUserActivation = nav?.userActivation
+      ? Boolean(nav.userActivation.hasBeenActive || nav.userActivation.isActive)
+      : true;
+    const hasMediaRecorder = typeof MediaRecorder !== 'undefined';
+
+    if (!canAttemptAutoSampleOnLoad({ hasUserActivation, hasMediaRecorder })) {
+      setGeneratingSample(false);
+      setSampleFallback(
+        resolveSampleAutoSkipState(
+          tpl.sampleScene,
+          hasMediaRecorder ? 'autoplay-blocked' : 'recorder-unavailable',
+          tpl.name
+        )
+      );
+      return;
+    }
+
     const controller = new AbortController();
     let settled = false;
-    setTemplateLoadError(null);
-    setSelectedLookId(tpl.id);
     setGeneratingSample(true);
-    resetSmartAndCaptionState();
+    setSampleFallback({
+      status: 'generating',
+      sceneId: tpl.sampleScene,
+      reason: 'none',
+      attemptCount: 0,
+      userMessage: null,
+    });
 
     generateSampleClipFile(tpl.sampleScene, controller.signal)
       .then((file) => {
         if (controller.signal.aborted) return;
         settled = true;
+        if (!isSampleFilePlayable(file)) {
+          throw new Error('empty');
+        }
         setIsGeneratedSample(true);
         setSourceVideoRef.current(file, []);
         applyLookTemplateRef.current(tpl, { fromSampleLoader: true });
+        setSampleFallback({
+          status: 'ready',
+          sceneId: tpl.sampleScene,
+          reason: 'none',
+          attemptCount: 0,
+          userMessage: null,
+        });
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
         settled = true;
-        setUploadError(
-          err instanceof Error ? err.message : 'Unable to generate the sample scene in this browser.'
+        setSampleFallback((prev) =>
+          resolveSampleFailureState(prev, err, tpl.sampleScene, tpl.name)
         );
       })
       .finally(() => {
@@ -1248,12 +1333,14 @@ export function EditorPage() {
   };
 
   const zipAbortRef = useRef<AbortController | null>(null);
+  const activeExportRunIdRef = useRef(0);
 
   const runExportForSegments = async (
     targetSegments: ClipSegment[],
     options?: { bundleZip?: boolean; sequentialDownload?: boolean }
   ) => {
     if (!videoFile || isExporting || targetSegments.length === 0) return;
+    const runId = ++activeExportRunIdRef.current;
     setIsExporting(true);
     setExportError(null);
     setExportStatusNote(null);
@@ -1267,7 +1354,7 @@ export function EditorPage() {
 
     try {
       for (let i = 0; i < targetSegments.length; i++) {
-        if (zipController.signal.aborted) {
+        if (zipController.signal.aborted || activeExportRunIdRef.current !== runId) {
           throw new Error('Export cancelled.');
         }
         const seg = targetSegments[i];
@@ -1292,6 +1379,7 @@ export function EditorPage() {
           peakTimes: analysisResult?.peakTimes,
           hasAudio,
           onProgress: (info) => {
+            if (activeExportRunIdRef.current !== runId) return;
             setExportProgress({
               ...info,
               message: `${prefix}${info.message}`,
@@ -1389,6 +1477,7 @@ export function EditorPage() {
           : baseMsg
       );
     } catch (err) {
+      if (activeExportRunIdRef.current !== runId) return;
       const msg = err instanceof Error ? err.message : 'Export failed.';
       if (msg === 'Export cancelled.') {
         setExportStatusNote('Export cancelled cleanly.');
@@ -1396,12 +1485,15 @@ export function EditorPage() {
         setExportError(msg);
       }
     } finally {
-      setIsExporting(false);
-      setExportProgress(null);
+      if (activeExportRunIdRef.current === runId) {
+        setIsExporting(false);
+        setExportProgress(null);
+      }
     }
   };
 
   const handleCancelExport = () => {
+    activeExportRunIdRef.current += 1;
     zipAbortRef.current?.abort();
     ffmpegService.cancel();
     setIsExporting(false);
@@ -1466,22 +1558,82 @@ export function EditorPage() {
               <span>Choose Video File</span>
             </button>
 
-            <button
-              type="button"
-              disabled={generatingSample}
-              onClick={() => void handleLoadSample('night-city')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md border border-[#39475a] bg-[#1c242e] hover:border-[#6c7a8c] text-[#eef2f6] text-sm font-medium cursor-pointer disabled:opacity-60"
-            >
-              <Play className="w-4 h-4 text-[#e59a24]" />
-              <span>{generatingSample ? 'Building Sample...' : 'Try Sample Clip'}</span>
-            </button>
+            {sampleFallback.status === 'manual-fallback' ? (
+              <>
+                <button
+                  type="button"
+                  disabled={generatingSample}
+                  onClick={() => void handleLoadSample(sampleFallback.sceneId)}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md border border-[#e59a24]/70 bg-[#1c242e] hover:border-[#e59a24] text-[#eef2f6] text-sm font-medium cursor-pointer disabled:opacity-60"
+                >
+                  <Play className="w-4 h-4 text-[#e59a24]" />
+                  <span>{generatingSample ? 'Building Sample...' : 'Load sample clip'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={generatingSample}
+                  onClick={() => void handleLoadSample(sampleFallback.sceneId)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-md border border-[#39475a] bg-[#0e1217] hover:border-[#6c7a8c] text-[#c2cbd6] text-sm font-medium cursor-pointer disabled:opacity-60"
+                >
+                  <span>Retry</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={generatingSample}
+                onClick={() => void handleLoadSample(appliedLookSummary ? sampleFallback.sceneId : 'night-city')}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md border border-[#39475a] bg-[#1c242e] hover:border-[#6c7a8c] text-[#eef2f6] text-sm font-medium cursor-pointer disabled:opacity-60"
+              >
+                <Play className="w-4 h-4 text-[#e59a24]" />
+                <span>{generatingSample ? 'Building Sample...' : 'Try Sample Clip'}</span>
+              </button>
+            )}
           </div>
+
+          {sampleFallback.status === 'manual-fallback' && sampleFallback.userMessage && (
+            <div
+              role="status"
+              data-testid="sample-fallback-notice"
+              className="max-w-lg mx-auto rounded-md border border-[#39475a] bg-[#0e1217] px-4 py-2.5 text-xs text-[#c2cbd6] leading-relaxed"
+            >
+              {sampleFallback.userMessage}
+            </div>
+          )}
+
+          {appliedLookSummary && (
+            <div
+              data-testid="empty-applied-look-summary"
+              className="max-w-lg mx-auto rounded-md border border-[#e59a24]/45 bg-[#0e1217] px-4 py-3 text-left space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#e59a24]">
+                  Look applied: {appliedLookSummary.templateName}
+                </span>
+                {lookSnapshotBeforeApply && (
+                  <button
+                    type="button"
+                    onClick={handleResetLook}
+                    className="text-[11px] text-[#9aa7b8] hover:text-[#eef2f6] underline cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+              <ul className="space-y-0.5 text-[11px] text-[#c2cbd6]">
+                {appliedLookSummary.changes.map((item) => (
+                  <li key={item}>• {item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <div className="max-w-lg mx-auto">
             <PasteVideoLink
               onVideoLoaded={(file, warnings) => {
                 setUploadError(null);
                 setIsGeneratedSample(false);
+                setSampleFallback(createInitialSampleFallbackState());
                 setSourceVideo(file, warnings);
               }}
             />
@@ -2873,13 +3025,41 @@ export function EditorPage() {
               </div>
             </div>
 
+            {showZoomPhoneWarning && (
+              <div
+                data-testid="zoom-phone-warning"
+                role="note"
+                className="rounded border border-[#e59a24]/50 bg-[#e59a24]/10 px-3 py-2 text-[11px] text-[#eef2f6] flex items-start gap-2"
+              >
+                <AlertTriangle className="w-3.5 h-3.5 text-[#e59a24] shrink-0 mt-0.5" />
+                <span>{ZOOM_PHONE_SPEED_WARNING}</span>
+              </div>
+            )}
+
             {isExporting && exportProgress ? (
               <div className="space-y-2.5 rounded border border-[#39475a] bg-[#0e1217] p-3">
-                <div className="flex items-center justify-between text-xs">
+                <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="text-[#eef2f6]">{exportProgress.message}</span>
-                  <span className="font-mono-num text-[#e59a24]">{exportProgress.percent}%</span>
+                  <span className="font-mono-num text-[#e59a24] shrink-0">
+                    {exportProgress.percent}%
+                  </span>
                 </div>
-                <div className="h-2 rounded-full bg-[#1c242e] overflow-hidden">
+                {exportProgress.etaLabel && (
+                  <div
+                    data-testid="export-eta"
+                    className="text-[11px] font-mono-num text-[#9aa7b8]"
+                  >
+                    {exportProgress.etaLabel}
+                  </div>
+                )}
+                <div
+                  role="progressbar"
+                  aria-label="Export progress"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={exportProgress.percent}
+                  className="h-2 rounded-full bg-[#1c242e] overflow-hidden"
+                >
                   <div
                     style={{ width: `${exportProgress.percent}%` }}
                     className="h-full bg-[#e59a24] transition-all duration-150"

@@ -1,4 +1,5 @@
 import { APP_CONFIG, resolveVerificationToken } from '../config/appConfig';
+import { LOOK_TEMPLATES } from '../config/templates';
 import { HOW_IT_WORKS_FAQS, HOW_IT_WORKS_STEPS } from '../data/faqs';
 import { getGuideBySlug, GUIDES } from '../data/guides';
 
@@ -200,6 +201,19 @@ export function getSeoForRoute(pathname: string): HeadMetaData {
             url: buildAbsoluteUrl('/'),
           },
         },
+        {
+          '@context': 'https://schema.org',
+          '@type': 'ItemList',
+          name: `${appName} Video Clip Templates & Looks`,
+          url: buildAbsoluteUrl('/templates'),
+          numberOfItems: LOOK_TEMPLATES.length,
+          itemListElement: LOOK_TEMPLATES.map((template, idx) => ({
+            '@type': 'ListItem',
+            position: idx + 1,
+            name: template.name,
+            url: `${APP_CONFIG.SITE_URL}/editor?template=${encodeURIComponent(template.id)}`,
+          })),
+        },
       ],
     };
   }
@@ -310,6 +324,19 @@ export function getSeoForRoute(pathname: string): HeadMetaData {
           hasPart: GUIDES.map((g) => ({
             '@type': 'Article',
             headline: g.h1,
+            url: buildAbsoluteUrl(`/guides/${g.slug}`),
+          })),
+        },
+        {
+          '@context': 'https://schema.org',
+          '@type': 'ItemList',
+          name: `${appName} Video Clipping & Vertical Framing Guides`,
+          url: buildAbsoluteUrl('/guides'),
+          numberOfItems: GUIDES.length,
+          itemListElement: GUIDES.map((g, idx) => ({
+            '@type': 'ListItem',
+            position: idx + 1,
+            name: g.h1,
             url: buildAbsoluteUrl(`/guides/${g.slug}`),
           })),
         },

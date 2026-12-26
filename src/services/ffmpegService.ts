@@ -9,16 +9,20 @@ import type {
   ExportSettings,
   LogoOverlayConfig,
   OverlayFontId,
+  ProcessingMode,
   TextOverlayConfig,
 } from '../types/editor';
 import { buildAssSubtitles, CAPTION_PRESET_DEFAULTS } from '../utils/captions';
 import { mapFfmpegErrorMessage } from '../utils/deviceCheck';
+import { computeExportEta } from '../utils/exportProgress';
 import { buildFfmpegArgs, getTargetDimensions } from '../utils/ffmpegArgs';
 
 export interface ExportProgressInfo {
   phase: 'loading-core' | 'preparing' | 'encoding' | 'finalizing';
   percent: number;
   message: string;
+  mode?: ProcessingMode;
+  etaLabel?: string | null;
 }
 
 class FfmpegService {
@@ -299,6 +303,9 @@ class FfmpegService {
     const logoFileName = 'logo.png';
     const assFileName = 'captions.ass';
 
+    let activeMode: ProcessingMode = previewArgs.mode;
+    let encodingStartedAtMs = 0;
+
     const logs: string[] = [];
     const onLog = ({ message }: { message: string }) => {
       logs.push(message);
@@ -306,11 +313,20 @@ class FfmpegService {
     };
     const onFfmpegProgress = ({ progress }: { progress: number }) => {
       if (this.cancelled) return;
-      const pct = Math.min(95, Math.max(20, Math.round(20 + progress * 75)));
+      const clamped = Math.max(0, Math.min(1, progress));
+      const pct = Math.min(95, Math.max(20, Math.round(20 + clamped * 75)));
+      const elapsedMs = encodingStartedAtMs > 0 ? Date.now() - encodingStartedAtMs : 0;
+      const etaLabel = computeExportEta({
+        encodeProgress: clamped,
+        elapsedMs,
+        mode: activeMode,
+      });
       onProgress({
         phase: 'encoding',
         percent: pct,
         message: `Processing clip (${pct}%)...`,
+        mode: activeMode,
+        etaLabel,
       });
     };
 
@@ -410,6 +426,8 @@ class FfmpegService {
           logoVirtualPath: logoFileName,
         });
 
+        activeMode = mode;
+        encodingStartedAtMs = Date.now();
         onProgress({
           phase: 'encoding',
           percent: 20,
@@ -417,6 +435,8 @@ class FfmpegService {
             mode === 'fast-copy'
               ? 'Trimming in Fast Copy mode...'
               : 'Re-encoding clip (H.264 + AAC veryfast)...',
+          mode,
+          etaLabel: mode === 're-encode' ? 'Calculating time remaining...' : null,
         });
 
         const exitCode = await ffmpeg.exec(args);
@@ -455,6 +475,8 @@ class FfmpegService {
         phase: 'finalizing',
         percent: 98,
         message: 'Packaging output file...',
+        mode: activeMode,
+        etaLabel: null,
       });
 
       const outData = await ffmpeg.readFile(outputFileName);

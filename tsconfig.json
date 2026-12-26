@@ -24,5 +24,11 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["dist", "backup-before-ads-cleanup", "backup-before-trust-crawl-fixes"]
+  "exclude": [
+    "dist",
+    "backup-before-ads-cleanup",
+    "backup-before-trust-crawl-fixes",
+    "backup-before-tech-fixes",
+    "backup-before-action-follow-speed"
+  ]
 }

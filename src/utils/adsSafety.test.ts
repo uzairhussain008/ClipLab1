@@ -23,6 +23,8 @@ function collectFiles(dir: string, exts: Set<string>, out: string[] = []): strin
       rel === 'dist-ssr' ||
       rel === 'backup-before-ads-cleanup' ||
       rel === 'backup-before-trust-crawl-fixes' ||
+      rel === 'backup-before-tech-fixes' ||
+      rel === 'backup-before-action-follow-speed' ||
       rel.startsWith('public/ffmpeg') ||
       rel.startsWith('public/fonts') ||
       rel.startsWith('public/assets/aistudio')

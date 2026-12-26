@@ -272,7 +272,9 @@ function walkAllRepoTextFiles(dir: string, results: string[] = []): string[] {
       entry.name === 'dist' ||
       entry.name === '.git' ||
       entry.name === 'backup-before-ads-cleanup' ||
-      entry.name === 'backup-before-trust-crawl-fixes'
+      entry.name === 'backup-before-trust-crawl-fixes' ||
+      entry.name === 'backup-before-tech-fixes' ||
+      entry.name === 'backup-before-action-follow-speed'
     ) {
       continue;
     }
@@ -340,9 +342,10 @@ test('whisper model sizes are consistently 45 MB (Light CPU) or 156 MB (Fast GPU
   assert.match(autoCapGuide.quickAnswer, /156 MB/);
 });
 
-test('/templates is indexable with CollectionPage + BreadcrumbList schema and ?template= URLs canonicalize to /editor', () => {
+test('/templates and /guides include ItemList JSON-LD alongside CollectionPage and BreadcrumbList, and ?template= canonicalizes to /editor', () => {
   const routes = getAllIndexableRoutes();
   assert.ok(routes.includes('/templates'), '/templates must be included in indexable routes');
+  assert.ok(routes.includes('/guides'), '/guides must be included in indexable routes');
   assert.equal(
     routes.some((r) => r.includes('?template=')),
     false,
@@ -352,9 +355,48 @@ test('/templates is indexable with CollectionPage + BreadcrumbList schema and ?t
   const templatesSeo = getSeoForRoute('/templates');
   assert.equal(templatesSeo.canonicalUrl, 'https://cliplab1.ai.studio/templates');
   assert.equal(templatesSeo.robots, 'index, follow');
-  const schemaTypes = templatesSeo.schemas.map((s) => s['@type']);
-  assert.ok(schemaTypes.includes('CollectionPage'));
-  assert.ok(schemaTypes.includes('BreadcrumbList'));
+  const templateTypes = templatesSeo.schemas.map((s) => s['@type']);
+  assert.ok(templateTypes.includes('CollectionPage'));
+  assert.ok(templateTypes.includes('BreadcrumbList'));
+  assert.ok(templateTypes.includes('ItemList'));
+
+  const templateItemList = templatesSeo.schemas.find((s) => s['@type'] === 'ItemList') as
+    | {
+        numberOfItems?: number;
+        itemListElement?: Array<{ '@type': string; position: number; name: string; url: string }>;
+      }
+    | undefined;
+  assert.ok(templateItemList);
+  assert.equal(templateItemList.numberOfItems, 4);
+  assert.equal(templateItemList.itemListElement?.length, 4);
+  templateItemList.itemListElement?.forEach((item, idx) => {
+    assert.equal(item['@type'], 'ListItem');
+    assert.equal(item.position, idx + 1);
+    assert.ok(item.name.length > 0);
+    assert.match(item.url, /^https:\/\/cliplab1\.ai\.studio\/editor\?template=/);
+  });
+
+  const guidesSeo = getSeoForRoute('/guides');
+  const guideTypes = guidesSeo.schemas.map((s) => s['@type']);
+  assert.ok(guideTypes.includes('CollectionPage'));
+  assert.ok(guideTypes.includes('BreadcrumbList'));
+  assert.ok(guideTypes.includes('ItemList'));
+
+  const guideItemList = guidesSeo.schemas.find((s) => s['@type'] === 'ItemList') as
+    | {
+        numberOfItems?: number;
+        itemListElement?: Array<{ '@type': string; position: number; name: string; url: string }>;
+      }
+    | undefined;
+  assert.ok(guideItemList);
+  assert.equal(guideItemList.numberOfItems, GUIDES.length);
+  assert.equal(guideItemList.itemListElement?.length, GUIDES.length);
+  guideItemList.itemListElement?.forEach((item, idx) => {
+    assert.equal(item['@type'], 'ListItem');
+    assert.equal(item.position, idx + 1);
+    assert.equal(item.name, GUIDES[idx].h1);
+    assert.equal(item.url, `https://cliplab1.ai.studio/guides/${GUIDES[idx].slug}`);
+  });
 
   const editorTplSeo = getSeoForRoute('/editor?template=action-follow');
   assert.equal(editorTplSeo.canonicalUrl, 'https://cliplab1.ai.studio/editor');

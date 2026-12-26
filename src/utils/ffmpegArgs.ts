@@ -93,14 +93,19 @@ function getLogoPositionExpr(corner: LogoCorner, padPx: number): string {
   }
 }
 
-function buildZoomFilter(
-  inputLabel: string,
+interface ZoomPlan {
+  kind: 'none' | 'static' | 'animated';
+  hasStaticPunch: boolean;
+  hasAnimatedZoom: boolean;
+  relevantPeaks: number[];
+  clipDur: number;
+}
+
+function getZoomPlan(
   settings: ExportSettings,
   segment: ClipSegment,
-  peakTimes: number[],
-  outW: number,
-  outH: number
-): { chain: string[]; outputLabel: string } {
+  peakTimes: number[]
+): ZoomPlan {
   const { punchZoom, slowZoom, pulseOnPeaks } = settings.zoom;
   const hasStaticPunch = punchZoom > 1.01;
   const clipDur = Math.max(0.2, (segment.endTime - segment.startTime) / Math.max(0.5, settings.speed));
@@ -112,35 +117,63 @@ function buildZoomFilter(
         .map((pt) => (pt - segment.startTime) / Math.max(0.5, settings.speed))
     : [];
 
-  if (!hasStaticPunch && !slowZoom && relevantPeaks.length === 0) {
+  const hasAnimatedZoom = slowZoom || relevantPeaks.length > 0;
+  const kind: ZoomPlan['kind'] = hasAnimatedZoom
+    ? 'animated'
+    : hasStaticPunch
+      ? 'static'
+      : 'none';
+
+  return {
+    kind,
+    hasStaticPunch,
+    hasAnimatedZoom,
+    relevantPeaks,
+    clipDur,
+  };
+}
+
+function buildZoomFilter(
+  inputLabel: string,
+  settings: ExportSettings,
+  zoomPlan: ZoomPlan,
+  outW: number,
+  outH: number,
+  needsFpsCapForAnimated: boolean
+): { chain: string[]; outputLabel: string } {
+  const { punchZoom, slowZoom } = settings.zoom;
+  const { kind, relevantPeaks, clipDur } = zoomPlan;
+
+  if (kind === 'none') {
     return { chain: [], outputLabel: inputLabel };
   }
 
-  // Pure static punch zoom without animated slowZoom/pulse is instant via crop+scale
-  if (!slowZoom && relevantPeaks.length === 0 && hasStaticPunch) {
+  // Pure static punch zoom without animated slowZoom/pulse is single-scale via crop+scale
+  if (kind === 'static') {
     const z = Math.min(1.5, Math.max(1.0, punchZoom)).toFixed(3);
     return {
       chain: [
-        `${inputLabel}crop=w=trunc(iw/${z}/2)*2:h=trunc(ih/${z}/2)*2:x='(iw-ow)/2':y='(ih-oh)/2',scale=${outW}:${outH},setsar=1[v_zoom]`,
+        `${inputLabel}crop=w=trunc(iw/${z}/2)*2:h=trunc(ih/${z}/2)*2:x='(iw-ow)/2':y='(ih-oh)/2',scale=${outW}:${outH}:flags=bilinear,setsar=1[v_zoom]`,
       ],
       outputLabel: '[v_zoom]',
     };
   }
 
-  // Animated slow zoom / peak pulse via normalized time t=on/(30*clipDur)
+  // Animated slow zoom / peak pulse via per-frame scale+crop using timestamp `t`
   const terms: string[] = [Math.min(1.5, Math.max(1.0, punchZoom)).toFixed(3)];
   if (slowZoom) {
-    terms.push(`0.10*min(1,it/${clipDur.toFixed(2)})`);
+    terms.push(`0.10*min(1,t/${clipDur.toFixed(2)})`);
   }
   for (const tp of relevantPeaks) {
     // 0.36s triangle pulse centered at peak time tp
-    terms.push(`0.09*max(0,1-abs(it-${tp.toFixed(2)})/0.18)`);
+    terms.push(`0.09*max(0,1-abs(t-${tp.toFixed(2)})/0.18)`);
   }
 
   const zExpr = `min(1.5,${terms.join('+')})`;
+  const fpsPrefix = needsFpsCapForAnimated ? 'fps=24,' : '';
   return {
     chain: [
-      `${inputLabel}fps=30,zoompan=z='${zExpr}':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${outW}x${outH}:fps=30,setsar=1[v_zoom]`,
+      `${inputLabel}${fpsPrefix}scale=w='trunc(${outW}*(${zExpr})/2)*2':h='trunc(${outH}*(${zExpr})/2)*2':eval=frame:flags=fast_bilinear,crop=${outW}:${outH}:'(iw-${outW})/2':'(ih-${outH})/2',setsar=1[v_zoom]`,
     ],
     outputLabel: '[v_zoom]',
   };
@@ -232,6 +265,13 @@ export function buildFfmpegArgs(input: BuildFfmpegArgsInput): {
     (settings.reframeMode === 'smart-follow' || settings.reframeMode === 'face-aware') &&
     cropPath.length > 0;
 
+  const zoomPlan: ZoomPlan =
+    settings.format !== 'gif' && !settings.keepOriginalFraming
+      ? getZoomPlan(settings, segment, peakTimes)
+      : { kind: 'none', hasStaticPunch: false, hasAnimatedZoom: false, relevantPeaks: [], clipDur: 1 };
+
+  let appliedAnimatedFpsInFraming = false;
+
   if (settings.format === 'gif') {
     if (!settings.keepOriginalFraming) {
       const gifW = Math.min(480, targetW);
@@ -289,27 +329,27 @@ export function buildFfmpegArgs(input: BuildFfmpegArgsInput): {
         `[fg]scale=${fgW}:-2[fg_fit]`,
         `[bg_blur][fg_fit]overlay=(W-w)/2:(H-h)/2,setsar=1[v_framed]`
       );
-    } else if (useSmartFollow) {
-      const xExpr = buildPiecewiseCropExpr(
-        cropPath,
-        segment.startTime,
-        segment.endTime,
-        'x',
-        `iw-${targetW}`
-      );
-      const yExpr = buildPiecewiseCropExpr(
-        cropPath,
-        segment.startTime,
-        segment.endTime,
-        'y',
-        `ih-${targetH}`
-      );
-      filterChains.push(
-        `${currentVideoLabel}scale=${targetW}:${targetH}:force_original_aspect_ratio=increase,crop=${targetW}:${targetH}:'${xExpr}':'${yExpr}',setsar=1[v_framed]`
-      );
     } else {
+      // Crop target aspect at native input resolution first to avoid upscaling unused pixels (e.g. 3414x1920)
+      const cropWExpr = `if(gt(iw/ih,${targetW}/${targetH}),trunc(ih*${targetW}/${targetH}/2)*2,trunc(iw/2)*2)`;
+      const cropHExpr = `if(gt(iw/ih,${targetW}/${targetH}),trunc(ih/2)*2,trunc(iw*${targetH}/${targetW}/2)*2)`;
+      const xExpr = useSmartFollow
+        ? buildPiecewiseCropExpr(cropPath, segment.startTime, segment.endTime, 'x', 'iw-ow')
+        : `(iw-ow)*${cropX.toFixed(3)}`;
+      const yExpr = useSmartFollow
+        ? buildPiecewiseCropExpr(cropPath, segment.startTime, segment.endTime, 'y', 'ih-oh')
+        : `(ih-oh)*${cropY.toFixed(3)}`;
+
+      const fpsPrefix = zoomPlan.kind === 'animated' ? 'fps=24,' : '';
+      if (zoomPlan.kind === 'animated') {
+        appliedAnimatedFpsInFraming = true;
+      }
+      // If zoom runs next, defer final scaling into buildZoomFilter so only one scale runs
+      const scaleSuffix =
+        zoomPlan.kind === 'none' ? `,scale=${targetW}:${targetH}:flags=bilinear,setsar=1` : '';
+
       filterChains.push(
-        `${currentVideoLabel}scale=${targetW}:${targetH}:force_original_aspect_ratio=increase,crop=${targetW}:${targetH}:(iw-${targetW})*${cropX.toFixed(3)}:(ih-${targetH})*${cropY.toFixed(3)},setsar=1[v_framed]`
+        `${currentVideoLabel}${fpsPrefix}crop=w='${cropWExpr}':h='${cropHExpr}':x='${xExpr}':y='${yExpr}'${scaleSuffix}[v_framed]`
       );
     }
     currentVideoLabel = '[v_framed]';
@@ -320,7 +360,14 @@ export function buildFfmpegArgs(input: BuildFfmpegArgsInput): {
 
   // 2b. Zoom (Punch-in, Slow Zoom, Pulse on loud peaks)
   if (settings.format !== 'gif' && !settings.keepOriginalFraming) {
-    const zoomRes = buildZoomFilter(currentVideoLabel, settings, segment, peakTimes, targetW, targetH);
+    const zoomRes = buildZoomFilter(
+      currentVideoLabel,
+      settings,
+      zoomPlan,
+      targetW,
+      targetH,
+      !appliedAnimatedFpsInFraming
+    );
     if (zoomRes.chain.length > 0) {
       filterChains.push(...zoomRes.chain);
       currentVideoLabel = zoomRes.outputLabel;
