@@ -123,8 +123,8 @@ export const GUIDES: GuideArticle[] = [
         a: 'Yes. Motion sampling and crop-path smoothing run inside a local browser Web Worker at low resolution, and FFmpeg WebAssembly encodes the final 1080×1920 MP4 entirely on your device.',
       },
       {
-        q: 'Why does Blurred Background look brighter than the old dim blur style?',
-        a: `${APP_CONFIG.appName} keeps the blurred backdrop cleaner and higher contrast so dark night-time gameplay does not turn into muddy compression blocks on phone screens.`,
+        q: 'Why does the blurred background look bright instead of dark?',
+        a: `${APP_CONFIG.appName} applies a soft blur with a gentle brightness lift and balanced saturation instead of darkening the backdrop, so dark night-time gameplay stays clear on phone screens without turning into muddy compression blocks.`,
       },
       {
         q: 'What resolution do the Shorts, TikTok, and Reels presets export?',

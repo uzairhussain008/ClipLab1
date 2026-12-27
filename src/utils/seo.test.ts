@@ -433,3 +433,67 @@ test('Google Search Console verification file exists at public root with exact c
     'google-site-verification: google978630c5644c9416.html'
   );
 });
+
+test('guides, FAQs, schema, and llms.txt contain no references to an old or previous style and keep visible FAQs aligned with FAQPage JSON-LD', () => {
+  const gameplayGuide = GUIDES.find((g) => g.slug === 'cut-16-9-gameplay-into-9-16-shorts');
+  assert.ok(gameplayGuide);
+  assert.ok(
+    gameplayGuide.faqs?.some(
+      (faq) => faq.q === 'Why does the blurred background look bright instead of dark?'
+    ),
+    'Gameplay guide must use the updated blurred background FAQ question'
+  );
+
+  const forbiddenPattern = /old\s+dim\s+blur|old\s+style|previous\s+style|look\s+brighter\s+than/i;
+  const prerenderSrc = fs.readFileSync(path.join(process.cwd(), 'scripts/prerender.mjs'), 'utf8');
+  assert.equal(forbiddenPattern.test(prerenderSrc), false);
+
+  for (const faq of HOW_IT_WORKS_FAQS) {
+    assert.equal(forbiddenPattern.test(faq.q), false, `Old style ref in HOW_IT_WORKS_FAQS Q: ${faq.q}`);
+    assert.equal(forbiddenPattern.test(faq.a), false, `Old style ref in HOW_IT_WORKS_FAQS A: ${faq.q}`);
+  }
+
+  const howItWorksSeo = getSeoForRoute('/how-it-works');
+  const howFaqSchema = howItWorksSeo.schemas.find((s) => s['@type'] === 'FAQPage') as
+    | { mainEntity?: Array<{ name: string; acceptedAnswer?: { text: string } }> }
+    | undefined;
+  assert.ok(howFaqSchema?.mainEntity);
+  assert.equal(howFaqSchema.mainEntity.length, HOW_IT_WORKS_FAQS.length);
+  HOW_IT_WORKS_FAQS.forEach((faq, idx) => {
+    assert.equal(howFaqSchema.mainEntity?.[idx]?.name, faq.q);
+    assert.equal(howFaqSchema.mainEntity?.[idx]?.acceptedAnswer?.text, faq.a);
+  });
+
+  for (const guide of GUIDES) {
+    const combinedText = [
+      guide.title,
+      guide.h1,
+      guide.metaDescription,
+      guide.quickAnswer,
+      ...guide.keyTakeaways,
+      ...guide.sections.flatMap((s) => [s.question, s.answer, ...(s.bullets ?? [])]),
+      ...(guide.faqs ?? []).flatMap((f) => [f.q, f.a]),
+    ].join('\n');
+    assert.equal(
+      forbiddenPattern.test(combinedText),
+      false,
+      `Found old/previous style wording in guide ${guide.slug}`
+    );
+
+    const seo = getSeoForRoute(`/guides/${guide.slug}`);
+    assert.equal(forbiddenPattern.test(JSON.stringify(seo.schemas)), false);
+
+    if (guide.faqs && guide.faqs.length > 0) {
+      const faqSchema = seo.schemas.find((s) => s['@type'] === 'FAQPage') as
+        | { mainEntity?: Array<{ name: string; acceptedAnswer?: { text: string } }> }
+        | undefined;
+      assert.ok(faqSchema?.mainEntity, `Missing FAQPage schema on /guides/${guide.slug}`);
+      assert.equal(faqSchema.mainEntity.length, guide.faqs.length);
+      guide.faqs.forEach((faq, idx) => {
+        assert.equal(faqSchema.mainEntity?.[idx]?.name, faq.q);
+        assert.equal(faqSchema.mainEntity?.[idx]?.acceptedAnswer?.text, faq.a);
+      });
+    }
+  }
+});
+
